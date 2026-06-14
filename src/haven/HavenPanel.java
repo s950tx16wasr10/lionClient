@@ -277,7 +277,16 @@ public class HavenPanel extends GLCanvas implements Runnable {
 		gl.glMatrixMode(GL2.GL_PROJECTION);
 		gl.glLoadIdentity();
 		gl.glOrtho(0, getWidth(), 0, getHeight(), -1, 1);
+		// Avatars (TexRT) must render at 1:1 logical pixels: TexRT copies a logical-sized
+		// region out of the framebuffer, but with no explicit viewport the default is the
+		// physical surface, which on a HiDPI/Retina backing is 2x. That made avatars render
+		// oversized and get captured as a quarter (top-left). Constrain the viewport to the
+		// logical size for this render-to-texture pass, then restore it for the main UI.
+		int[] svvp = new int[4];
+		gl.glGetIntegerv(GL.GL_VIEWPORT, svvp, 0);
+		gl.glViewport(0, 0, getWidth(), getHeight());
 		TexRT.renderall(g);
+		gl.glViewport(svvp[0], svvp[1], svvp[2], svvp[3]);
 		if (curf != null)
 			curf.tick("texrt");
 
