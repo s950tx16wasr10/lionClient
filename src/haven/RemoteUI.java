@@ -86,7 +86,11 @@ public class RemoteUI implements UI.Receiver {
 				}
 			}
 			synchronized (sess) {
-				sess.wait();
+				// Bounded wait + re-check under the monitor: avoids a lost-wakeup
+				// hang on logout when the session dies between draining getuimsg()
+				// and entering wait() (state=="dead"+notifyAll could fire in that gap).
+				if (sess.alive())
+					sess.wait(1000);
 			}
 		}
 	}

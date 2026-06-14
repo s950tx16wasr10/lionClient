@@ -11,8 +11,7 @@ import java.util.List;
 
 public class MaidFrame extends MainFrame implements KeyListener {
 
-	private static List<SessionData> sessions = new ArrayList<SessionData>();
-	private static int index;
+	private static final SessionManager smgr = new SessionManager();
 
 	public MaidFrame(int w, int h) {
 		super(w, h);
@@ -27,12 +26,14 @@ public class MaidFrame extends MainFrame implements KeyListener {
 		});
 	}
 
-	public synchronized static SessionData getCurrentSession() {
-		return (index < sessions.size()) ? sessions.get(index) : null;
+	public static SessionData getCurrentSession() {
+		return smgr.activeData();
 	}
 
 	private void addSession() {
-		sessions.get(0).sb.visible = true;
+		java.util.List<SessionData> all = smgr.snapshotData();
+		if (!all.isEmpty() && all.get(0).sb != null)
+			all.get(0).sb.visible = true;
 
 		Thread t = new HackThread(new Runnable() {
 
@@ -47,42 +48,54 @@ public class MaidFrame extends MainFrame implements KeyListener {
 		t.start();
 	}
 
-	private synchronized static void addSession(SessionData ses) {
-		sessions.add(ses);
-		index = sessions.size() - 1;
+	// Open another session already authenticated as the current account (reuses
+	// the saved auth cookie), landing on character select. Falls back to a blank
+	// login if no account is logged in yet.
+	private void addAltSession() {
+		if (Config.savedAuthck != null)
+			Config.authck = Config.savedAuthck;
+		addSession();
 	}
 
-	private synchronized static void replaceSession(SessionData ses, SessionData newSes) {
-		int i = sessions.indexOf(ses);
+	private static void addSession(SessionData ses) {
+		smgr.add(ses);
+	}
 
-		if (i >= 0)
-			sessions.set(i, newSes);
-		else
-			sessions.add(newSes);
+	private static void replaceSession(SessionData ses, SessionData newSes) {
+		smgr.replace(ses, newSes);
 	}
 
 	private synchronized static void nextSession() {
-		index = (index + 1) % sessions.size();
+		int n = smgr.count();
+		if (n == 0)
+			return;
+		smgr.setActiveIndex((smgr.activeIndex() + 1) % n);
 		((MaidFrame) MainFrame.instance).switchSession();
 	}
 
 	private synchronized static void previousSession() {
-		index = index == 0 ? sessions.size() - 1 : index - 1;
+		int n = smgr.count();
+		if (n == 0)
+			return;
+		smgr.setActiveIndex((smgr.activeIndex() + n - 1) % n);
 		((MaidFrame) MainFrame.instance).switchSession();
 	}
 
 	private synchronized static void firstSession() {
-		index = 0;
+		smgr.setActiveIndex(0);
 		((MaidFrame) MainFrame.instance).switchSession();
 	}
 
 	private synchronized static void lastSession() {
-		index = sessions.size() - 1;
+		smgr.setActiveIndex(smgr.count() - 1);
 		((MaidFrame) MainFrame.instance).switchSession();
 	}
 
 	private void switchSession() {
-		UI newUi = sessions.get(index).getUI();
+		SessionData cur = smgr.activeData();
+		if (cur == null)
+			return;
+		UI newUi = cur.getUI();
 		UI.instance = newUi;
 		p.ui = newUi;
 
@@ -95,29 +108,42 @@ public class MaidFrame extends MainFrame implements KeyListener {
 	}
 
 	public synchronized static void switchToSession(int index) {
-		if (index != MaidFrame.index) {
-			MaidFrame.index = index;
+		if (index != smgr.activeIndex()) {
+			smgr.setActiveIndex(index);
 			((MaidFrame) MainFrame.instance).switchSession();
 		}
 	}
 
-	// This is not synchronized!!! Extra care should be taken when using!
+	// Returns a snapshot copy; safe to iterate off-thread (e.g. the render thread).
 	public static List<SessionData> getSessionList() {
-		return sessions;
+		return smgr.snapshotData();
 	}
 
 	public static int getSessionCount() {
-		return sessions.size();
+		return smgr.count();
 	}
 
 	public synchronized static void removeSession(UI ui) {
-		int i;
-		for (i = 0; i < sessions.size(); i++) {
-			if (sessions.get(i).getUI() == ui)
-				break;
-		}
-		if (i < sessions.size())
-			sessions.remove(i);
+		if (smgr.removeByUi(ui) && smgr.count() > 0)
+			((MaidFrame) MainFrame.instance).switchSession();
+	}
+
+	// Close (eject) a specific session and end its thread, repairing the active
+	// session. Keeps at least one session open — use logout to return to login.
+	public synchronized static void closeSession(int idx) {
+		if (smgr.count() <= 1)
+			return;
+		ClientSessionContext ctx = smgr.at(idx);
+		if (ctx == null)
+			return;
+		UI ui = ctx.ui();
+		Thread t = ctx.thread();
+		if (ui != null && ui.sess != null)
+			ui.sess.close();
+		smgr.removeAt(idx);
+		if (t != null)
+			t.interrupt();
+		((MaidFrame) MainFrame.instance).switchSession();
 	}
 
 	@Override
@@ -199,6 +225,9 @@ public class MaidFrame extends MainFrame implements KeyListener {
 			switch (e.getKeyCode()) {
 			case KeyEvent.VK_INSERT:
 				addSession();
+				break;
+			case KeyEvent.VK_N:
+				addAltSession();
 				break;
 			case KeyEvent.VK_PAGE_UP:
 				nextSession();

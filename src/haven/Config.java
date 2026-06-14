@@ -65,6 +65,7 @@ import ender.SkillAvailability.Combat;
 public class Config {
 	public static byte[] authck;
 	public static String authuser;
+	public static byte[] savedAuthck; // last successful auth cookie, reused to open same-account alts
 	public static String authserv;
 	public static String defserv;
 	public static URL resurl, mapurl;

@@ -60,6 +60,7 @@ public class UI {
 	private Collection<AfterDraw> afterdraws = null;
 	public final Maid maid;
 	public Fightview fview;
+	public ClientSessionContext sessionCtx; // back-reference: which session this UI belongs to (Stage 2)
 
 	public interface Receiver {
 		public void rcvmsg(int widget, String msg, Object... args);

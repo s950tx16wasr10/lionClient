@@ -117,12 +117,11 @@ public class SessionBar extends WindowTrans {
 
 	@Override
 	public boolean mousedown(Coord c, int button) {
-		if (button == 1) {
-			int i = getClickedAvatarIndex(c.x);
-			if (i >= 0)
-				MaidFrame.switchToSession(i);
-			else
-				super.mousedown(c, button);
+		int i = getClickedAvatarIndex(c.x);
+		if (button == 1 && i >= 0) {
+			MaidFrame.switchToSession(i);
+		} else if (button == 3 && i >= 0) {
+			MaidFrame.closeSession(i);
 		} else {
 			super.mousedown(c, button);
 		}
