@@ -54,7 +54,8 @@ public class HavenPanel extends GLCanvas implements Runnable {
 	public UI ui;
 	boolean inited = false, rdr = false;
 	int w, h;
-	long fd = 20, fps = 0;
+	long fps = 0;
+	private int swapset = -1;  // last-applied GL swap interval (vsync); -1 = unset
 	int dth = 0, dtm = 0;
 	public static int texhit = 0, texmiss = 0;
 	Queue<InputEvent> events = new LinkedList<InputEvent>();
@@ -89,6 +90,11 @@ public class HavenPanel extends GLCanvas implements Runnable {
 		addGLEventListener(new GLEventListener() {
 			public void display(GLAutoDrawable d) {
 				GL2 gl = d.getGL().getGL2();
+				int want = Config.vsync ? 1 : 0;
+				if (want != swapset) {
+					gl.setSwapInterval(want);
+					swapset = want;
+				}
 				if (inited && rdr)
 					redraw(gl);
 				TexGL.disposeall(gl);
@@ -106,7 +112,8 @@ public class HavenPanel extends GLCanvas implements Runnable {
 				}
 				gl.glColor3f(1, 1, 1);
 				gl.glPointSize(4);
-				gl.setSwapInterval(1);
+				swapset = Config.vsync ? 1 : 0;
+				gl.setSwapInterval(swapset);
 				gl.glEnable(GL.GL_BLEND);
 				// gl.glEnable(GL.GL_LINE_SMOOTH);
 				gl.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA);
@@ -411,7 +418,8 @@ public class HavenPanel extends GLCanvas implements Runnable {
 					curf.tick("aux");
 				frames++;
 				now = System.currentTimeMillis();
-				if (now - then < fd) {
+				long fd = (Config.maxfps > 0) ? Math.max(1, 1000L / Config.maxfps) : 0;
+				if (fd > 0 && now - then < fd) {
 					synchronized (events) {
 						events.wait(fd - (now - then));
 					}

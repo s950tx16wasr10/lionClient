@@ -165,6 +165,8 @@ public class Config {
 	// script bools
 
 	public static int maxTextureSize;
+	public static int maxfps = 60;        // frame-rate cap; 0 = uncapped
+	public static boolean vsync = false;  // sync to monitor refresh (can lock to 30 on a 60Hz panel)
 
 	static {
 		try {
@@ -720,6 +722,8 @@ public class Config {
 		showq = options.getProperty("showq", "true").equals("true");
 		showpath = options.getProperty("showpath", "false").equals("true");
 		showSessionBar = options.getProperty("showSessionBar", "true").equals("true");
+		try { maxfps = Integer.parseInt(options.getProperty("maxfps", "60")); } catch (NumberFormatException e) { maxfps = 60; }
+		vsync = options.getProperty("vsync", "false").equals("true");
 		showgobpath = options.getProperty("showgobpath", "false").equals("true");
 		showothergobpath = options.getProperty("showothergobpath", "false").equals("true");
 		highlightSkills = options.getProperty("highlightSkills", "false").equals("true");
@@ -838,6 +842,8 @@ public class Config {
 		options.setProperty("showq", showq ? "true" : "false");
 		options.setProperty("showpath", showpath ? "true" : "false");
 		options.setProperty("showSessionBar", showSessionBar ? "true" : "false");
+		options.setProperty("maxfps", String.valueOf(maxfps));
+		options.setProperty("vsync", vsync ? "true" : "false");
 		options.setProperty("showgobpath", showgobpath ? "true" : "false");
 		options.setProperty("showothergobpath", showothergobpath ? "true" : "false");
 		options.setProperty("highlightSkills", highlightSkills ? "true" : "false");

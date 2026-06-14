@@ -41,6 +41,13 @@ public class OptWnd extends Window {
 	private static final BufferedImage cfgimgu = Resource.loadimg("gfx/hud/buttons/centeru");
 	private static final BufferedImage cfgimgd = Resource.loadimg("gfx/hud/buttons/centerd");
 	private Tabs body;
+	private Frame frame;                            // content border, resized with the window
+	private Coord mincont = new Coord(530, 445);    // minimum content size (computed to fit all tabs)
+	private Coord curcont = new Coord(530, 445);    // current content size
+	private boolean rsm = false;                    // resize-drag in progress
+	private Coord rzoff = Coord.z;                  // last mouse pos during a resize-drag
+	private static final BufferedImage gripimg = Resource.loadimg("gfx/hud/gripbr");
+	private static final Coord gripsz = new Coord(16, 17);
 	private String curcam;
 	private Map<String, CamInfo> caminfomap = new HashMap<String, CamInfo>();
 	private Map<String, String> camname2type = new HashMap<String, String>();
@@ -595,6 +602,42 @@ public class OptWnd extends Window {
 			tab = body.new Tab(new Coord(390, 0), 60, "Misc.");
 
 			int y = 5;
+
+			// --- Performance (frame rate) ---
+			new Label(new Coord(300, 25), tab, "Performance");
+			(new CheckBox(new Coord(300, 50), tab, "V-sync (cap to refresh)") {
+				public void changed(boolean val) {
+					Config.vsync = val;
+					Config.saveOptions();
+				}
+			}).a = Config.vsync;
+			new Label(new Coord(300, 90), tab, "Max FPS:");
+			final Label fpsval = new Label(new Coord(375, 90), tab, "");
+			final int[] fpspre = {30, 60, 90, 120, 144, 180, 240, 0}; // 0 = unlimited
+			int fpsi0 = 1;
+			for (int i = 0; i < fpspre.length; i++) if (fpspre[i] == Config.maxfps) fpsi0 = i;
+			final int[] fpsi = { fpsi0 };
+			final Runnable fpsupd = new Runnable() {
+				public void run() { fpsval.settext(Config.maxfps == 0 ? "Unlimited" : String.valueOf(Config.maxfps)); }
+			};
+			fpsupd.run();
+			new Button(new Coord(300, 112), 30, tab, "-") {
+				public void click() {
+					if (fpsi[0] > 0) fpsi[0]--;
+					Config.maxfps = fpspre[fpsi[0]];
+					Config.saveOptions();
+					fpsupd.run();
+				}
+			};
+			new Button(new Coord(340, 112), 30, tab, "+") {
+				public void click() {
+					if (fpsi[0] < fpspre.length - 1) fpsi[0]++;
+					Config.maxfps = fpspre[fpsi[0]];
+					Config.saveOptions();
+					fpsupd.run();
+				}
+			};
+
 			(new CheckBox(new Coord(10, y += 25), tab, "Sound alarm on") {
 				public void changed(boolean val) {
 					Config.alarm = val;
@@ -666,12 +709,90 @@ public class OptWnd extends Window {
 			}).a = Config.boatHitbox;
 		}
 
-		new Frame(new Coord(-10, 20), new Coord(550, 430), this);
+		frame = new Frame(new Coord(-10, 20), new Coord(550, 430), this);
 		String last = Utils.getpref("optwndtab", "");
 		for (Tabs.Tab t : body.tabs) {
 			if (t.btn.text.text.equals(last))
 				body.showtab(t);
 		}
+
+		fitWindow();
+	}
+
+	// --- auto-fit to content + resize with a minimum ------------------------
+	private static Coord cmax(Coord a, Coord b) {
+		return new Coord(Math.max(a.x, b.x), Math.max(a.y, b.y));
+	}
+
+	// Bottom-right extent of a widget's entire subtree, in that widget's own space.
+	private static Coord extent(Widget w) {
+		Coord m = new Coord(0, 0);
+		for (Widget ch = w.child; ch != null; ch = ch.next) {
+			m = cmax(m, ch.c.add(ch.sz));
+			m = cmax(m, extent(ch).add(ch.c));
+		}
+		return m;
+	}
+
+	// Size the window to the largest tab so every option is visible, and remember
+	// that size as the minimum it can be resized down to.
+	private void fitWindow() {
+		Coord need = new Coord(0, 0);
+		for (Tabs.Tab t : body.tabs)
+			need = cmax(need, extent(t));
+		for (Widget w = child; w != null; w = w.next) {
+			if (w == cbtn || w == fbtn || w == frame || w instanceof Tabs.Tab)
+				continue;
+			need = cmax(need, w.c.add(w.sz));   // tab-selector buttons, etc.
+		}
+		mincont = need.add(8, 8);               // a little breathing room
+		applyCont(mincont);
+	}
+
+	private void applyCont(Coord cs) {
+		curcont = cs;
+		for (Tabs.Tab t : body.tabs)
+			t.sz = cs;
+		if (frame != null)
+			frame.sz = new Coord(cs.x + 20, cs.y - 15);
+		pack();
+	}
+
+	public void draw(GOut g) {
+		super.draw(g);
+		if (!folded)
+			g.image(gripimg, sz.sub(gripsz));
+	}
+
+	public boolean mousedown(Coord c, int button) {
+		if (!folded && button == 1 && c.isect(sz.sub(gripsz), gripsz)) {
+			parent.setfocus(this);
+			raise();
+			rsm = true;
+			rzoff = c;
+			ui.grabmouse(this);
+			return (true);
+		}
+		return (super.mousedown(c, button));
+	}
+
+	public void mousemove(Coord c) {
+		if (rsm) {
+			curcont = cmax(mincont, curcont.add(c.sub(rzoff)));
+			rzoff = c;
+			applyCont(curcont);
+		} else {
+			super.mousemove(c);
+		}
+	}
+
+	public boolean mouseup(Coord c, int button) {
+		if (rsm) {
+			rsm = false;
+			ui.grabmouse(null);
+			return (true);
+		}
+		return (super.mouseup(c, button));
 	}
 
 	private void setcamera(String camtype) {
