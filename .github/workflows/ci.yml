@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Show toolchain
+        run: |
+          java -version
+          ant -version
+
+      - name: Build client (ant jars)
+        run: ant jars
+
+      - name: Run unit tests (ant test)
+        run: ant test
+
+      - name: Build launcher (ant launcher)
+        run: ant launcher
+
+      - name: Upload jars
+        uses: actions/upload-artifact@v4
+        with:
+          name: lionclient-jars
+          path: |
+            build/maid.jar
+            build/lionclient-launcher.jar
+          if-no-files-found: error
