@@ -25,6 +25,7 @@ bundle() {
   [ -d scripts ] && cp -R scripts/. "$d/scripts/" || true
   cp ./*.conf "$d/" 2>/dev/null || true
   cp README.md COPYING "$d/"
+  cp geoloc.dat "$d/"                       # world-map geolocation index (read from cwd at runtime)
   cp doc/LGPL-3 doc/GPL-3 doc/lionclient-logo.png "$d/doc/"
   cp packaging/run.sh packaging/run.command packaging/run.bat "$d/"
   chmod +x "$d/run.sh" "$d/run.command"
