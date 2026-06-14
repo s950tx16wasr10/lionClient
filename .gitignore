@@ -10,3 +10,15 @@
 /.idea
 compiled
 *.zip
+
+# Runtime / personal data — never commit (credentials live in OS Java Preferences, not here)
+/haven.conf
+/map/
+/screenshots/
+/currentsession.js
+/sessions/
+*.log
+/release_build/
+/dist-launcher/
+/dist-release/
+/staging/

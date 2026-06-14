@@ -13,15 +13,30 @@ public class MaidUI extends UI {
 		super(maid, c, ses);
 	}
 
+	/* Protocol-message debug logging. Off unless Config.dbtext is enabled, and
+	   credentials (login/passwd/token/cookie) are never written to stdout. */
+	private static boolean sensitiveMsg(String msg) {
+		return "login".equals(msg) || "passwd".equals(msg) || "token".equals(msg) || "cookie".equals(msg);
+	}
+
+	private static void dbgmsg(String kind, int id, String msg, Object[] args) {
+		if (!Config.dbtext)
+			return;
+		StringBuilder sb = new StringBuilder(kind).append("\tid: ").append(id).append("\tmsg:").append(msg);
+		if (sensitiveMsg(msg)) {
+			sb.append(" <redacted>");
+		} else {
+			for (Object a : args)
+				sb.append(' ').append(a);
+		}
+		System.out.println(sb);
+	}
+
 	@Override
 	public void setreceiver(final Receiver rcvr) {
 		this.rcvr = new Receiver() {
 			public void rcvmsg(int id, String msg, Object... args) {
-				System.out.print("rcvmsg\tid: " + id + "\tmsg:" + msg);
-				for (int i = 0; i < args.length; i++) {
-					System.out.print(" " + args[i]);
-				}
-				System.out.println();
+				dbgmsg("rcvmsg", id, msg, args);
 
 				rcvr.rcvmsg(id, msg, args);
 			}
@@ -30,11 +45,12 @@ public class MaidUI extends UI {
 
 	@Override
 	public void newwidget(int id, String type, Coord c, int parent, Object... args) throws InterruptedException {
-		System.out.print("newwidget\tid: " + id + "\ttype:" + type + "\tcoord: " + c + "\tparent:" + parent + "\targs:");
-		for (int i = 0; i < args.length; i++) {
-			System.out.print(" " + args[i]);
+		if (Config.dbtext) {
+			System.out.print("newwidget\tid: " + id + "\ttype:" + type + "\tcoord: " + c + "\tparent:" + parent + "\targs:");
+			for (int i = 0; i < args.length; i++)
+				System.out.print(" " + args[i]);
+			System.out.println();
 		}
-		System.out.println();
 
 		WidgetFactory f;
 		if (type.indexOf('/') >= 0) {
@@ -123,11 +139,7 @@ public class MaidUI extends UI {
 		else
 			throw (new UIException("Uimsg to non-existent widget " + id, msg, args));
 
-		System.out.print("uimsg\tid: " + id + "\tmsg:" + msg);
-		for (int i = 0; i < args.length; i++) {
-			System.out.print(" " + args[i]);
-		}
-		System.out.println();
+		dbgmsg("uimsg", id, msg, args);
 
 		try {
 			wdg = widgets.get(id);

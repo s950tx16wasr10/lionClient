@@ -30,7 +30,7 @@ import static haven.Resource.imgc;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import javax.media.opengl.GL;
+import com.jogamp.opengl.GL;
 
 public class AvaRender extends TexRT {
 	List<Indir<Resource>> layers;

@@ -41,13 +41,14 @@ import java.awt.image.BufferedImage;
 import java.util.Arrays;
 import java.util.LinkedList;
 import java.util.Queue;
-import javax.media.opengl.GL;
-import javax.media.opengl.GL2;
-import javax.media.opengl.GLAutoDrawable;
-import javax.media.opengl.GLCapabilities;
-import javax.media.opengl.GLEventListener;
-import javax.media.opengl.GLException;
-import javax.media.opengl.awt.GLCanvas;
+import com.jogamp.opengl.GL;
+import com.jogamp.opengl.GL2;
+import com.jogamp.opengl.GLAutoDrawable;
+import com.jogamp.opengl.GLCapabilities;
+import com.jogamp.opengl.GLEventListener;
+import com.jogamp.opengl.GLException;
+import com.jogamp.opengl.GLProfile;
+import com.jogamp.opengl.awt.GLCanvas;
 
 public class HavenPanel extends GLCanvas implements Runnable {
 	public UI ui;
@@ -65,7 +66,8 @@ public class HavenPanel extends GLCanvas implements Runnable {
 	private SyncFSM fsm = null;
 	private static final GLCapabilities caps;
 	static {
-		caps = new GLCapabilities(null);
+		GLProfile.initSingleton();
+		caps = new GLCapabilities(GLProfile.get(GLProfile.GL2));
 		caps.setDoubleBuffered(true);
 		caps.setAlphaBits(8);
 		caps.setRedBits(8);
@@ -86,14 +88,14 @@ public class HavenPanel extends GLCanvas implements Runnable {
 		final Thread caller = Thread.currentThread();
 		addGLEventListener(new GLEventListener() {
 			public void display(GLAutoDrawable d) {
-				GL2 gl = (GL2) d.getGL();
+				GL2 gl = d.getGL().getGL2();
 				if (inited && rdr)
 					redraw(gl);
 				TexGL.disposeall(gl);
 			}
 
 			public void init(GLAutoDrawable d) {
-				GL2 gl = (GL2) d.getGL();
+				GL2 gl = d.getGL().getGL2();
 				if (caller.getThreadGroup() instanceof haven.error.ErrorHandler) {
 					haven.error.ErrorHandler h = (haven.error.ErrorHandler) caller.getThreadGroup();
 					h.lsetprop("gl.vendor", gl.glGetString(GL.GL_VENDOR));

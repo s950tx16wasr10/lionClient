@@ -1,7 +1,7 @@
 <?xml version="1.0" ?>
 
 <project name="haven" default="jars"> 
-  <property name="arch" value="linux-amd64"/> <!-- linux-amd64/linux-i586/windows-amd64/windows-i586 -->
+  <property name="arch" value="macosx-universal"/> <!-- linux-amd64/linux-i586/windows-amd64/windows-i586 -->
   <property name="name" value="anemone"/>
   
   <tstamp>
@@ -11,7 +11,7 @@
   <target name="build-env">
     <mkdir dir="build" />
     <mkdir dir="build/classes" />
-    <available property="has-res-jar" file="build/haven-res.jar" />
+    <available property="has-res-jar" file="lib/haven-res.jar" />
     <available property="has-buildinfo" file="build/classes/buildinfo" />
     <available property="unpacked-lib" file="build/classes-lib" />
   </target>
@@ -42,9 +42,8 @@
 
   <target name="haven-client" depends="build-env, pre-src">
     <javac srcdir="src" destdir="build/classes" debug="true" debuglevel="lines,vars,source" 
-	   source="1.7" target="1.7" includeantruntime="no">
+	   release="8" includeantruntime="no">
       <classpath>
-    <pathelement path="lib/haven.jar" />
 	<pathelement path="lib/jogl-all.jar" />
 	<pathelement path="lib/gluegen-rt.jar" />
 	<pathelement path="lib/jnlp.jar" />
@@ -85,7 +84,7 @@
       <fileset dir="build/classes-lib" />
       <manifest>
 		<attribute name="Main-Class" value="haven.MaidFrame" />
-	<attribute name="Class-Path" value="haven.jar jogl-all.jar gluegen-rt.jar haven-res.jar antlr.jar asm.jar asm-analysis.jar asm-commons.jar asm-tree.jar asm-util.jar groovy.jar" />
+	<attribute name="Class-Path" value="jogl-all.jar gluegen-rt.jar haven-res.jar antlr.jar asm.jar asm-analysis.jar asm-commons.jar asm-tree.jar asm-util.jar groovy.jar" />
       </manifest>
     </jar>
     <chmod file="build/maid.jar" perm="a+x" />
@@ -102,13 +101,12 @@
   
   <target name="res-jar" depends="build-env" unless="has-res-jar">
     <get src="http://legacy.havenandhearth.com/java/haven-res.jar" dest="lib/haven-res.jar"
-	 usetimestamp="true" />
+	 usetimestamp="true" ignoreerrors="true" />
   </target>
   
   <target name="jars" depends="build-env, jar, geolocgen-jar, res-jar">
     <copy todir="build">
       <fileset dir="lib">
-        <include name="haven.jar" />
 	    <include name="jogl-all.jar" />
 	    <include name="gluegen-rt.jar" />
 	    <include name="haven-res.jar" />
@@ -136,9 +134,80 @@
   </target>
 
   <target name="run" depends="jars">
-    <java jar="build/maid.jar" fork="true" />
+    <java jar="build/maid.jar" dir="build" fork="true">
+      <jvmarg value="--enable-native-access=ALL-UNNAMED" />
+      <jvmarg line="--add-opens java.base/java.lang=ALL-UNNAMED" />
+      <jvmarg line="--add-opens java.base/java.lang.reflect=ALL-UNNAMED" />
+      <jvmarg line="--add-opens java.base/java.lang.invoke=ALL-UNNAMED" />
+      <jvmarg line="--add-opens java.base/java.util=ALL-UNNAMED" />
+      <jvmarg line="--add-opens java.base/java.io=ALL-UNNAMED" />
+      <jvmarg line="--add-opens java.base/java.net=ALL-UNNAMED" />
+      <jvmarg line="--add-opens java.base/java.text=ALL-UNNAMED" />
+      <jvmarg line="--add-opens java.desktop/java.awt=ALL-UNNAMED" />
+      <jvmarg line="--add-opens java.desktop/sun.awt=ALL-UNNAMED" />
+      <jvmarg line="--add-opens java.desktop/java.awt.font=ALL-UNNAMED" />
+      <jvmarg line="--add-opens java.desktop/sun.java2d=ALL-UNNAMED" />
+      <jvmarg value="-Dsun.java2d.opengl=false" />
+      <jvmarg value="-Dsun.java2d.pmoffscreen=false" />
+      <jvmarg value="-Dsun.awt.noerasebackground=true" />
+      <sysproperty key="haven.resdir" value="res" />
+      <arg value="legacy.havenandhearth.com" />
+    </java>
   </target>
   
+  <target name="launcher" depends="jar">
+    <jar destfile="build/lionclient-launcher.jar">
+      <fileset dir="build/classes" includes="lionclient/**" />
+      <manifest>
+        <attribute name="Main-Class" value="lionclient.Launcher" />
+        <attribute name="Add-Opens" value="java.base/java.lang java.base/java.lang.reflect java.base/java.lang.invoke java.base/java.util java.base/java.io java.base/java.net java.base/java.text java.desktop/java.awt java.desktop/sun.awt java.desktop/java.awt.font java.desktop/sun.java2d" />
+        <attribute name="Enable-Native-Access" value="ALL-UNNAMED" />
+        <attribute name="Class-Path" value="maid.jar jogl-all.jar gluegen-rt.jar groovy.jar antlr.jar asm.jar asm-analysis.jar asm-commons.jar asm-tree.jar asm-util.jar haven-res.jar jogl-all-natives-macosx-universal.jar gluegen-rt-natives-macosx-universal.jar jogl-all-natives-windows-amd64.jar gluegen-rt-natives-windows-amd64.jar jogl-all-natives-linux-amd64.jar gluegen-rt-natives-linux-amd64.jar jogl-all-natives-linux-aarch64.jar gluegen-rt-natives-linux-aarch64.jar" />
+      </manifest>
+    </jar>
+  </target>
+
+  <target name="test" depends="haven-client">
+    <mkdir dir="build/test-classes" />
+    <javac srcdir="test" destdir="build/test-classes" release="8" includeantruntime="no" debug="true">
+      <classpath>
+        <pathelement path="build/classes" />
+        <pathelement path="lib/junit-4.13.2.jar" />
+        <pathelement path="lib/hamcrest-core-1.3.jar" />
+      </classpath>
+    </javac>
+    <java classname="org.junit.runner.JUnitCore" fork="true" failonerror="true">
+      <classpath>
+        <pathelement path="build/classes" />
+        <pathelement path="build/test-classes" />
+        <pathelement path="lib/junit-4.13.2.jar" />
+        <pathelement path="lib/hamcrest-core-1.3.jar" />
+        <pathelement path="lib/jogl-all.jar" />
+        <pathelement path="lib/gluegen-rt.jar" />
+        <pathelement path="lib/groovy.jar" />
+      </classpath>
+      <arg value="haven.CoordTest" />
+      <arg value="haven.UtilsHexTest" />
+    </java>
+  </target>
+
+  <target name="dist-launcher" depends="jars, launcher">
+    <delete dir="dist-launcher" />
+    <mkdir dir="dist-launcher" />
+    <copy todir="dist-launcher">
+      <fileset dir="build" includes="lionclient-launcher.jar maid.jar jogl-all.jar gluegen-rt.jar groovy.jar antlr.jar asm.jar asm-analysis.jar asm-commons.jar asm-tree.jar asm-util.jar" />
+    </copy>
+    <copy todir="dist-launcher">
+      <fileset dir="natives" includes="*.jar" />
+    </copy>
+    <copy todir="dist-launcher/res"><fileset dir="build/res" /></copy>
+    <copy todir="dist-launcher/scripts"><fileset dir="scripts" /></copy>
+    <copy todir="dist-launcher"><fileset dir="${basedir}" includes="*.conf README.md COPYING" /></copy>
+    <copy todir="dist-launcher/doc"><fileset dir="doc" includes="LGPL-3 GPL-3 lionclient-logo.png" /></copy>
+    <copy todir="dist-launcher"><fileset dir="packaging" includes="run.sh run.command run.bat" /></copy>
+    <chmod perm="a+x"><fileset dir="dist-launcher" includes="run.sh run.command" /></chmod>
+  </target>
+
   <target name="clean">
     <delete dir="build/classes" />
     <delete dir="build/classes-lib" />

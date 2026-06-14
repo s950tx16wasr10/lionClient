@@ -27,10 +27,13 @@
 package haven;
 
 import java.awt.event.KeyEvent;
+import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
-import javax.media.opengl.GLException;
-import com.jogamp.opengl.util.awt.Screenshot;
+import javax.imageio.ImageIO;
+import com.jogamp.opengl.GLException;
+import com.jogamp.opengl.GLProfile;
+import com.jogamp.opengl.util.awt.AWTGLReadBufferUtil;
 
 public class RootWidget extends ConsoleHost {
 	public static Resource defcurs = Resource.load("gfx/hud/curs/arw");
@@ -151,7 +154,10 @@ public class RootWidget extends ConsoleHost {
 				String ext = Config.sshot_compress ? ".jpg" : ".png";
 				File f = new File("screenshots/SS_" + stamp + ext);
 				f.mkdirs();
-				Screenshot.writeToFile(f, s.x, s.y);
+				GLProfile glp = g.gl.getGLProfile();
+				AWTGLReadBufferUtil rb = new AWTGLReadBufferUtil(glp, false);
+				BufferedImage simg = rb.readPixelsToBufferedImage(g.gl, 0, 0, s.x, s.y, true);
+				ImageIO.write(simg, Config.sshot_compress ? "jpg" : "png", f);
 			} catch (GLException e) {
 				e.printStackTrace();
 			} catch (IOException e) {

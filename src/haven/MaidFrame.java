@@ -361,24 +361,8 @@ public class MaidFrame extends MainFrame implements KeyListener {
 	}
 
 	private static void javabughack() throws InterruptedException {
-		/*
-		 * Work around a stupid deadlock bug in AWT.
-		 */
-		try {
-			javax.swing.SwingUtilities.invokeAndWait(new Runnable() {
-
-				public void run() {
-					PrintStream bitbucket = new PrintStream(new ByteArrayOutputStream());
-					bitbucket.print(LoginScreen.textf);
-					bitbucket.print(LoginScreen.textfs);
-				}
-			});
-		} catch (java.lang.reflect.InvocationTargetException e) {
-			/*
-			 * Oh, how I love Swing!
-			 */
-			throw (new Error(e));
-		}
+		// Removed obsolete Swing invokeAndWait / AWT-deadlock hack (unnecessary and
+		// counterproductive on modern macOS / current Java).
 		/*
 		 * Work around another deadl bug in Sun's JNLP client.
 		 */

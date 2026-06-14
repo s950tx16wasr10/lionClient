@@ -40,7 +40,7 @@ import addons.MainScript; // new
 
 @SuppressWarnings("serial")
 public class MainFrame extends Frame implements FSMan {
-	private static final String TITLE = String.format("Haven and Hearth (Anemone v%s)", Version.VERSION);
+	private static final String TITLE = String.format("Haven and Hearth (lionClient v%s)", Version.VERSION);
 	public static HavenPanel p;
 	ThreadGroup g;
 	DisplayMode fsmode = null, prefs = null;
@@ -206,6 +206,6 @@ public class MainFrame extends Frame implements FSMan {
 	}
 
 	static {
-		WebBrowser.self = JnlpBrowser.create();
+		WebBrowser.self = DesktopBrowser.create();
 	}
 }
