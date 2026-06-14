@@ -1,5 +1,8 @@
 package haven;
 
+import haven.geoloc.BlueMaskPreprocessor;
+import haven.geoloc.Geoloc;
+import haven.geoloc.MapTileData;
 import haven.geoloc.MasterMap;
 import haven.geoloc.MasterMapStore;
 import haven.geoloc.PermanentTerrainFingerprint;
@@ -7,26 +10,41 @@ import haven.geoloc.TileFingerprintService;
 
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 /**
  * Per-session bridge between the live client and the persistent master map (revised
- * basemap-optional plan, Phase A). The minimap enqueues observed grids via
- * {@link #observeGrid}; a worker thread fingerprints (permanent water terrain) and stores
- * them as local observations. When the v1 matcher gets a confident fix, {@link #noteMatch}
- * records an anchor candidate, marks the session anchored, and backfills every observed
- * tile into the global map via the store's non-destructive revision/conflict commit.
+ * basemap-optional plan, Phase A) plus a background anchor heartbeat.
  *
- * <p>Every public entry point is exception-safe and does only trivial work on the calling
- * (render) thread — snapshot + enqueue — so it cannot disturb rendering or matching. The
- * live v1 geolocation is untouched. Only water is used (geoloc.dat is water-only); cliffs
- * are deferred to the basemap era.
+ * <p>The minimap enqueues observed grids via {@link #observeGrid}; a worker thread
+ * fingerprints and stores them. Until the session is locked, each new observation also
+ * fires a <b>heartbeat</b> (an automatic {@code AnchorResolver}): it matches ALL observed
+ * tiles' v1 (legacy, water-only) fingerprints against {@code geoloc.dat}, scoring candidate
+ * session-&gt;Ferine offsets, and locks the session as soon as enough tiles agree with a
+ * clear margin. Manual geoloc ({@link #noteMatch}) is the other path to a lock. Once locked,
+ * the heartbeat stops and new tiles auto-commit off the established offset.
+ *
+ * <p>v1 fingerprints are used for matching (geoloc.dat is water-only); v2 permanent
+ * fingerprints are what gets persisted. Every entry point is exception-safe and does only
+ * trivial work on the render thread.
  */
 public final class GeolocManager {
 	private static final double DERIVED_CONFIDENCE = 0.7;
+
+	// Heartbeat / anchor-resolver tuning.
+	private static final int HB_MIN_TILES = 4;     // need this many water-bearing tiles to attempt
+	private static final int HB_T_CENTER = 10;     // seed candidate Hamming vs geoloc.dat
+	private static final int HB_T_NEIGH = 10;      // per-tile agreement Hamming
+	private static final int HB_MIN_SUPPORT = 4;   // tiles that must agree on an offset to lock
+	private static final int HB_MARGIN = 2;        // best must beat second-best by this many tiles
+	private static final int HB_MAX_SEEDS = 6;     // most water-rich tiles used to propose offsets
 
 	private final ClientSessionContext ctx;
 	private volatile long mapSessionId = -1;
@@ -42,18 +60,25 @@ public final class GeolocManager {
 		this.ctx = ctx;
 	}
 
-	/** A persisted observation, retained so it can be committed globally once anchored. */
+	/** A persisted observation: v2 for storage, v1 for matching, retained until lock + for backfill. */
 	private static final class Obs {
 		final long id;
 		final String sha;
-		final long waterHash;
-		final int waterWeight;
+		final long v2WaterHash;
+		final int v2WaterWeight;
+		final long v1Hash;       // legacy pHash, matches geoloc.dat (0 if computed post-lock)
+		final int v1Weight;
+		final int sx, sy;
 
-		Obs(long id, String sha, long waterHash, int waterWeight) {
+		Obs(long id, String sha, long v2WaterHash, int v2WaterWeight, long v1Hash, int v1Weight, int sx, int sy) {
 			this.id = id;
 			this.sha = sha;
-			this.waterHash = waterHash;
-			this.waterWeight = waterWeight;
+			this.v2WaterHash = v2WaterHash;
+			this.v2WaterWeight = v2WaterWeight;
+			this.v1Hash = v1Hash;
+			this.v1Weight = v1Weight;
+			this.sx = sx;
+			this.sy = sy;
 		}
 	}
 
@@ -102,13 +127,22 @@ public final class GeolocManager {
 						return;
 					PermanentTerrainFingerprint fp = TileFingerprintService.fingerprintPermanent(snap);
 					MasterMapStore.SavedTile st = store.saveObservedTile(mapSessionId, mnm, sx, sy, snap, fp);
-					Obs obs = new Obs(st.observedId, st.imageSha256, fp.waterHash, fp.waterWeight);
+					long v1h = 0;
+					int v1w = 0;
+					if (!sessionAnchored) {   // v1 needed only for the pre-lock heartbeat
+						MapTileData v1 = Geoloc.getHash(BlueMaskPreprocessor.process(snap));
+						v1h = v1.hash;
+						v1w = v1.weight;
+					}
+					Obs obs = new Obs(st.observedId, st.imageSha256, fp.waterHash, fp.waterWeight, v1h, v1w, sx, sy);
 					synchronized (GeolocManager.this) {
 						saved.put(k, obs);
 					}
-					if (sessionAnchored) {   // session already placed -> commit this tile immediately
+					if (sessionAnchored) {
 						store.commitObservedTile(obs.id, sx + offX, sy + offY, DERIVED_CONFIDENCE,
-								obs.waterHash, obs.waterWeight, obs.sha, mapSessionId);
+								obs.v2WaterHash, obs.v2WaterWeight, obs.sha, mapSessionId);
+					} else {
+						attemptLock(store);
 					}
 				}
 			});
@@ -117,7 +151,91 @@ public final class GeolocManager {
 		}
 	}
 
-	/** Called when the v1 matcher resolves a confident Ferine coord for the player's current grid. */
+	/**
+	 * Background heartbeat: try to place the whole session by matching all observed v1
+	 * fingerprints against geoloc.dat. Locks when enough tiles agree on one offset with a
+	 * clear margin over the runner-up. Worker-thread only; runs until a lock exists.
+	 */
+	private void attemptLock(MasterMapStore store) {
+		if (sessionAnchored)
+			return;
+		if (Config.geoLocByCoord == null || Config.geoLocByCoord.isEmpty())
+			return; // no v1 index (geoloc.dat) -> manual anchor only
+
+		List<Obs> water = new ArrayList<Obs>();
+		synchronized (this) {
+			for (Obs o : saved.values())
+				if (o.v1Weight > 0)
+					water.add(o);
+		}
+		if (water.size() < HB_MIN_TILES)
+			return;
+
+		Collections.sort(water, new Comparator<Obs>() {
+			public int compare(Obs a, Obs b) {
+				return Integer.compare(b.v1Weight, a.v1Weight);
+			}
+		});
+		int seedCount = Math.min(HB_MAX_SEEDS, water.size());
+
+		Set<Long> triedOffsets = new HashSet<Long>();
+		int bestScore = 0, secondScore = 0;
+		int bestDx = 0, bestDy = 0;
+		boolean haveBest = false;
+		for (int si = 0; si < seedCount; si++) {
+			Obs seed = water.get(si);
+			for (MapTileData r : Config.geoLocByCoord.values()) {
+				if (Geoloc.hammingDistance(r.hash, seed.v1Hash) > HB_T_CENTER)
+					continue;
+				int dx = r.c1 - seed.sx, dy = r.c2 - seed.sy;
+				if (!triedOffsets.add(key(dx, dy)))
+					continue;
+				int score = scoreOffset(dx, dy, water);
+				if (score > bestScore) {
+					secondScore = bestScore;
+					bestScore = score;
+					bestDx = dx;
+					bestDy = dy;
+					haveBest = true;
+				} else if (score > secondScore) {
+					secondScore = score;
+				}
+			}
+		}
+
+		if (haveBest && bestScore >= HB_MIN_SUPPORT && bestScore >= secondScore + HB_MARGIN) {
+			double conf = Math.min(0.95, 0.6 + 0.05 * bestScore);
+			doAnchor(store, bestDx, bestDy, conf, bestScore, "heartbeat_v1");
+		}
+	}
+
+	/** Count observed water tiles whose geoloc.dat record at (sx+dx, sy+dy) matches their v1 hash. */
+	private int scoreOffset(int dx, int dy, List<Obs> water) {
+		int score = 0;
+		for (Obs o : water) {
+			MapTileData rec = Config.geoLocByCoord.get(Config.packGeoCoord(o.sx + dx, o.sy + dy));
+			if (rec != null && Geoloc.hammingDistance(rec.hash, o.v1Hash) <= HB_T_NEIGH)
+				score++;
+		}
+		return score;
+	}
+
+	/** Lock the session at the given session->Ferine offset and backfill every observed tile. */
+	private void doAnchor(MasterMapStore store, int dx, int dy, double conf, int support, String source) {
+		offX = dx;
+		offY = dy;
+		sessionAnchored = true;
+		store.addAnchorCandidate(mapSessionId, dx, dy, conf, support, 0, conf, source, "accepted");
+		store.setSessionAnchor(mapSessionId, "anchored", dx, dy, conf, source, false);
+		Map<Long, Obs> snapshot;
+		synchronized (this) {
+			snapshot = new HashMap<Long, Obs>(saved);
+		}
+		for (Obs o : snapshot.values())
+			store.commitObservedTile(o.id, o.sx + offX, o.sy + offY, conf, o.v2WaterHash, o.v2WaterWeight, o.sha, mapSessionId);
+	}
+
+	/** Called when the manual v1 matcher resolves a confident Ferine coord for the player's grid. */
 	public void noteMatch(final Coord playerCg, final int ferineX, final int ferineY,
 	                      final double confidence, final int supportingTiles) {
 		try {
@@ -131,32 +249,14 @@ public final class GeolocManager {
 					MasterMapStore store = MasterMap.instance().store();
 					if (store == null)
 						return;
-					// Acceptance rules (doc Phase A): need >=4 supporting permanent-feature tiles and
-					// >=0.80 confidence to anchor the session. Weaker fixes are recorded as candidates only.
+					int dx = ferineX - ax, dy = ferineY - ay;
 					boolean accept = (supportingTiles >= 4) && (confidence >= 0.80);
-					store.addAnchorCandidate(mapSessionId, ferineX - ax, ferineY - ay, confidence, supportingTiles, 0,
-							confidence, "ferine_index_v1", accept ? "accepted" : "candidate");
-					if (!accept)
-						return; // not strong enough to anchor the whole session yet
-					// One accepted fix anchors the whole session: session-grid coords are a consistent
-					// frame offset from Ferine by a constant (orientation is identity).
-					offX = ferineX - ax;
-					offY = ferineY - ay;
-					sessionAnchored = true;
-					store.setSessionAnchor(mapSessionId, "anchored", offX, offY, confidence, "ferine_index_v1", false);
-					// Backfill every tile observed so far this session via the safe commit.
-					Map<Long, Obs> snapshot;
-					synchronized (GeolocManager.this) {
-						snapshot = new HashMap<Long, Obs>(saved);
+					if (!accept) {
+						store.addAnchorCandidate(mapSessionId, dx, dy, confidence, supportingTiles, 0,
+								confidence, "ferine_index_v1", "candidate");
+						return;
 					}
-					for (Map.Entry<Long, Obs> e : snapshot.entrySet()) {
-						long k = e.getKey();
-						int sx = (int) (k >> 32), sy = (int) k;
-						Obs obs = e.getValue();
-						double conf = (sx == ax && sy == ay) ? confidence : DERIVED_CONFIDENCE;
-						store.commitObservedTile(obs.id, sx + offX, sy + offY, conf,
-								obs.waterHash, obs.waterWeight, obs.sha, mapSessionId);
-					}
+					doAnchor(store, dx, dy, confidence, supportingTiles, "ferine_index_v1");
 				}
 			});
 		} catch (Throwable t) {
