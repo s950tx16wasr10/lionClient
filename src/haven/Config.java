@@ -114,6 +114,7 @@ public class Config {
 	public static boolean showq;
 	public static boolean showpath;
 	public static boolean showSessionBar = true;
+	public static boolean localMapping = true;   // accumulate observed tiles into the persistent master map
 	public static Map<String, Map<String, Float>> FEPMap = new HashMap<String, Map<String, Float>>();
 	public static Map<String, CurioInfo> curios = new HashMap<String, CurioInfo>();
 	public static Map<String, ItemType> itemTypes = new HashMap<String, ItemType>();
@@ -722,6 +723,7 @@ public class Config {
 		showq = options.getProperty("showq", "true").equals("true");
 		showpath = options.getProperty("showpath", "false").equals("true");
 		showSessionBar = options.getProperty("showSessionBar", "true").equals("true");
+		localMapping = options.getProperty("localMapping", "true").equals("true");
 		try { maxfps = Integer.parseInt(options.getProperty("maxfps", "60")); } catch (NumberFormatException e) { maxfps = 60; }
 		vsync = options.getProperty("vsync", "false").equals("true");
 		showgobpath = options.getProperty("showgobpath", "false").equals("true");
@@ -842,6 +844,7 @@ public class Config {
 		options.setProperty("showq", showq ? "true" : "false");
 		options.setProperty("showpath", showpath ? "true" : "false");
 		options.setProperty("showSessionBar", showSessionBar ? "true" : "false");
+		options.setProperty("localMapping", localMapping ? "true" : "false");
 		options.setProperty("maxfps", String.valueOf(maxfps));
 		options.setProperty("vsync", vsync ? "true" : "false");
 		options.setProperty("showgobpath", showgobpath ? "true" : "false");

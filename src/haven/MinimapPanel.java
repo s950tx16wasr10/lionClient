@@ -324,6 +324,14 @@ public class MinimapPanel extends Window {
 				throw new GeolocException("Couldn't get a confident fix here (ambiguous water shape). Walk around to map more land, then retry.");
 		}
 
+		// Master map (Phase A6): record a confident fix in the persistent store. The live
+		// matcher's behaviour is unchanged — this only writes down what was matched.
+		if (confident && best != null && ui != null && ui.sessionCtx != null) {
+			Coord pcg = mm.getPlayerGridCoord();
+			if (pcg != null)
+				ui.sessionCtx.geoloc().noteMatch(pcg, best.c1, best.c2, bestScore / (double) Math.max(1, availNeighbors));
+		}
+
 		return best;
 	}
 

@@ -14,6 +14,7 @@ public final class ClientSessionContext {
 
 	private final long id;
 	private final SessionData data;
+	private GeolocManager geoloc;
 
 	ClientSessionContext(SessionData data) {
 		this.id = nextId.getAndIncrement();
@@ -42,5 +43,18 @@ public final class ClientSessionContext {
 	public Maid maid() {
 		UI ui = data.getUI();
 		return (ui instanceof MaidUI) ? ((MaidUI) ui).maid : null;
+	}
+
+	/** Per-session geolocation / master-map service (lazily created). */
+	public synchronized GeolocManager geoloc() {
+		if (geoloc == null)
+			geoloc = new GeolocManager(this);
+		return geoloc;
+	}
+
+	/** End this session's master-map session, if one was started. */
+	void endGeoloc() {
+		if (geoloc != null)
+			geoloc.end();
 	}
 }

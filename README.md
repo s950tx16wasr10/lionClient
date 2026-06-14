@@ -5,9 +5,9 @@
 <h1 align="center">lionClient</h1>
 
 <p align="center">
-  A modern remake of the <a href="https://github.com/romovs/anemone">Anemone</a> client for
-  <a href="https://www.havenandhearth.com/">Haven &amp; Hearth</a> (Legacy).<br>
-  Builds and runs on current Java (JDK&nbsp;21–25)
+  A maintained remake of the <a href="https://github.com/romovs/anemone">Anemone</a> client for
+  <a href="https://www.havenandhearth.com/">Haven &amp; Hearth</a> Legacy.<br>
+  Builds and runs on current Java, with Windows, Linux, and Apple Silicon native support.
 </p>
 
 <p align="center">
@@ -21,155 +21,350 @@
 
 ## What is this?
 
-**lionClient** is a community remake / fork of the **Anemone** custom client for *Haven & Hearth*
-(the Legacy world at `legacy.havenandhearth.com`). It keeps Anemone's feature set and brings the
-codebase up to date so it builds and runs on **current Java (JDK 21–25)** and **Apple Silicon
-(arm64)** without Rosetta.
+**lionClient** is a maintained remake and fork of the **Anemone** custom client for *Haven & Hearth* Legacy, the version of the game hosted at `legacy.havenandhearth.com`.
 
-This is an **unofficial, fan-made** client and is **not affiliated with or endorsed by Seatribe**,
-the developers of Haven & Hearth. See [Credits](#credits).
+The goal is to keep the old Anemone client usable without forcing people to run a dead Java setup or fight with broken platform support. The client keeps the old custom-client feature set, modernizes the build, and makes the launcher work on current Java runtimes.
 
-## How to use
+This is an unofficial fan client. It is not made by Seatribe, and it is not endorsed by Seatribe.
 
-Most of lionClient's power is in **toggles and keybinds that the game itself never tells you about**. Here's the map.
+## Platforms
 
-### Multiple accounts (multi-client)
+lionClient is built as a multiplatform client.
 
-Run several accounts at once — one character per account, which is a game rule, so true multi-boxing means logging in **different accounts**.
+It supports:
 
-- A **session bar** sits at the top of the screen (turn it on/off in **Options → "Show session bar (multi-client)"**, on by default).
-- Click the green **`+`** on the bar — or press **`Alt+Insert`** / **`Ctrl+S`** — to open another login, then sign in a **different account**.
-- **Left-click** a session's avatar to **switch** to it; **`Alt+Page Up`** / **`Alt+Page Down`** cycle through sessions.
-- **Right-click** a session's avatar to **close** it — this sends a real logout to the server (clean disconnect, not a link-dead character).
+* Windows
+* Linux
+* macOS
+* Apple Silicon native execution
+* JDK 21 and newer
 
-### Hidden keybinds
+The launcher is the normal way to start the client on every platform. The included `.bat`, `.sh`, and `.command` files are there for convenience, but the launcher jar itself should be executable anywhere Java is installed correctly.
 
-**Vision & overlays**
+## Download and run
 
-| Key | Action |
-|-----|--------|
-| `Ctrl+X` | X-ray — see through terrain & objects |
-| `Ctrl+N` | Nightvision |
-| `Ctrl+G` | Tile grid overlay |
-| `Ctrl+H` | Hide objects (walls, idols, supports, …) |
-| `Ctrl+F` | FPS counter |
-| `Ctrl+D` | Debug text overlay (FPS, memory, caches) |
+You need a **Java 21 or newer** runtime installed first. Temurin 21+ is recommended:
+https://adoptium.net/
 
-**Windows & camera**
+After Java is installed:
 
-| Key | Action |
-|-----|--------|
-| `Ctrl+B` | Toggle Kin / Buddy window |
-| `Ctrl+T` | Toggle Character window |
-| `Home` | Reset the camera |
-| `End` | Take a screenshot (saved to `screenshots/`) |
+1. Go to the [Releases](https://github.com/s950tx16wasr10/lionClient/releases) page.
+2. Download the archive for your operating system.
+3. Extract the archive somewhere normal, not inside the zip file.
+4. Run `lionclient-launcher.jar`.
 
-**Movement & combat**
+On most systems, you should be able to launch it by double-clicking:
 
-| Key | Action |
-|-----|--------|
-| `Alt+Q` / `Alt+W` / `Alt+E` / `Alt+R` | Speed: crawl / walk / run / sprint |
-| `Up` / `Down` | Cycle the current combat target |
-| `Alt+A` | Toggle auto-aggro (needs Criminal Acts ON) |
+```text
+lionclient-launcher.jar
+```
 
-**Automation & misc**
+If double-clicking jars is not set up on your system, run it from a terminal in the extracted folder:
 
-| Key | Action |
-|-----|--------|
-| `Ctrl+A` | Auto-drinker (auto-refill stamina) |
-| `Ctrl+M` | Mining safety (halts risky mining) |
-| `Alt+C` | Mute chat |
-| `Alt+S` | Clean up **1** item from the hovered container |
-| `Shift+S` | Clean up **1000** items from the hovered container |
-| `:` | Open the command console |
+```sh
+java -jar lionclient-launcher.jar
+```
 
-**Scripting (Groovy)**
+The helper scripts do the same thing and are included for convenience:
 
-| Key | Action |
-|-----|--------|
-| `Shift+F1` … `Shift+F12` | Run the script bound to that F-key (configured in `maid.conf`) |
-| `Shift+Esc` | Stop the running script |
+| Platform | Main launcher             | Helper script |
+| -------- | ------------------------- | ------------- |
+| Windows  | `lionclient-launcher.jar` | `run.bat`     |
+| macOS    | `lionclient-launcher.jar` | `run.command` |
+| Linux    | `lionclient-launcher.jar` | `run.sh`      |
 
-Everything else (FEP bar, health bars, alarms, name overlays, camera modes, toolbars, screenshots, …) is toggled in the **Options** window.
+By default, the launcher connects to the Legacy server:
 
-## Features
+```text
+legacy.havenandhearth.com
+```
 
-### Gameplay & quality-of-life
-
-- **Multi-client** — run several accounts side by side via the session bar (see [How to use](#how-to-use)).
-- **Vision overlays** — X-ray, nightvision, tile grid, view distance, and a *hide objects* filter (walls, village idols, mine supports, bushes, flavor objects, …).
-- **Info overlays** — on-screen **FEP bar**, object **health** bars, **item quality**, container amount/liquid bars, dowsing direction, and always-on player & kin **names**.
-- **Alarms** — audible alerts when players or animals (known *or* unknown) come into view.
-- **Combat** — target highlighting, combat-target cycling, and **auto-aggro**.
-- **Automation** — auto-hearth, auto-drinker, mining safety, run-on-flask, and bulk item cleanup.
-- **Movement & camera** — one-key speed control and several camera modes (Predictor, Borderizer, Fixator, Pan-O-Rama, Freestyle, …).
-- **Map** — enhanced minimap, **world-map geolocation** (3×3 neighbour-consensus matching, aligned 1:1 with the live [Ferine map](https://ferine-world.ru/legacy_map/) — no false matches), and movement **path display** (your own and others').
-- **Pathfinding** and a **targeting** system.
-- **Groovy scripting** — bind scripts to `Shift+F1`–`F12`, plus an in-client command console.
-- Toolbars (F-key / digit / numpad), mouse-wheel zoom, screenshots, smileys & chat timestamps, fullscreen.
-
-### Stability & modernization
-
-- Runs on **current Java (JDK 21–25)**; the multi-client is rewritten around a proper session manager that fixes the old crash-on-render and logout-hang bugs, and disconnects now log out cleanly server-side.
-- **Cross-platform launcher**, CI build + tests, and prebuilt release downloads.
-
-## Download & run
-
-> **Requires a Java 21+ runtime** (e.g. [Temurin 21+](https://adoptium.net/)). lionClient compiles to
-> Java 8 bytecode but the launcher relies on JVM flags only available on JDK 21 and newer.
-
-1. Download the archive for your OS from the [**Releases**](https://github.com/s950tx16wasr10/lionClient/releases) page.
-2. Extract it.
-3. Launch:
-   - **Windows** — double-click `lionclient-launcher.jar`, or run `run.bat`
-   - **macOS** — run `./run.command`, or `java -jar lionclient-launcher.jar`
-   - **Linux** — run `./run.sh`, or `java -jar lionclient-launcher.jar`
-
-The launcher connects to `legacy.havenandhearth.com` by default. To point at a different server:
+To connect to a different server, pass the server host after the jar name:
 
 ```sh
 java -jar lionclient-launcher.jar <server-host>
 ```
 
-## Build from source
-
-You need **JDK 21+** (25 recommended) and **Apache Ant**.
+For example:
 
 ```sh
-# macOS: select a JDK with  export JAVA_HOME=$(/usr/libexec/java_home -v 25)
-ant jars        # build the client      -> build/maid.jar
-ant launcher    # build the launcher    -> build/lionclient-launcher.jar
-ant test        # run the unit tests
-./run.sh        # build (if needed) and launch
+java -jar lionclient-launcher.jar legacy.havenandhearth.com
 ```
 
-Resources are fetched from the game's resource server on first run; `haven-res.jar` is downloaded at
-build time and is not redistributed in this repository.
+## Using the client
 
-## Privacy & credentials
+Most of lionClient is controlled through the Options window and through client keybinds. Some of these are normal UI options, and some are direct hotkeys for older Anemone behavior.
 
-Account credentials are **never stored in this repository or in the build artifacts**. The client
-persists only a login **token** and your username through the OS-level Java `Preferences` store on
-your own machine — the plaintext password is never written to disk. Runtime files such as
-`haven.conf`, `map/`, and `screenshots/` are git-ignored.
+After logging in, open **Options** and check the client-specific settings. This is where you can toggle things like the session bar, overlays, camera settings, alarms, name display, health bars, toolbars, screenshot behavior, and other client features.
+
+## Multi-client
+
+lionClient supports running several sessions in one client window. This is useful if you play more than one account.
+
+This does not bypass the game rule of one character per account. If you want multiple characters online at once, log in with different accounts.
+
+The session bar is shown at the top of the screen by default. If it is disabled, turn it back on here:
+
+```text
+Options -> Show session bar (multi-client)
+```
+
+To open another session:
+
+1. Log in to the first account normally.
+2. Click the green `+` button on the session bar.
+3. A second login screen will open.
+4. Log in with a different account.
+5. Use the session bar to switch between logged-in accounts.
+
+You can also open a new session with either of these keybinds:
+
+```text
+Alt+Insert
+Ctrl+S
+```
+
+Session controls:
+
+| Action              | How to do it                                               |
+| ------------------- | ---------------------------------------------------------- |
+| Open another login  | Click the green `+`, press `Alt+Insert`, or press `Ctrl+S` |
+| Switch to a session | Left-click that session's avatar                           |
+| Cycle sessions      | Press `Alt+Page Up` or `Alt+Page Down`                     |
+| Close a session     | Right-click that session's avatar                          |
+
+Closing a session from the bar sends a real logout to the server. It is meant to disconnect cleanly instead of leaving the character link-dead.
+
+## Keybinds
+
+### Vision and overlays
+
+These keybinds control visibility, screen overlays, and debug information.
+
+| Key      | Action                             |
+| -------- | ---------------------------------- |
+| `Ctrl+X` | Toggle X-ray                       |
+| `Ctrl+N` | Toggle nightvision                 |
+| `Ctrl+G` | Toggle tile grid                   |
+| `Ctrl+H` | Hide or show selected object types |
+| `Ctrl+F` | Toggle FPS counter                 |
+| `Ctrl+D` | Toggle debug text overlay          |
+
+The object hiding option is useful for walls, idols, supports, bushes, and other objects that can block the view.
+
+### Windows and camera
+
+These keybinds open common windows or control the camera.
+
+| Key      | Action                    |
+| -------- | ------------------------- |
+| `Ctrl+B` | Toggle Kin / Buddy window |
+| `Ctrl+T` | Toggle Character window   |
+| `Home`   | Reset the camera          |
+| `End`    | Take a screenshot         |
+
+Screenshots are saved here:
+
+```text
+screenshots/
+```
+
+### Movement and combat
+
+These keybinds control movement speed and combat targeting.
+
+| Key     | Action                              |
+| ------- | ----------------------------------- |
+| `Alt+Q` | Set speed to crawl                  |
+| `Alt+W` | Set speed to walk                   |
+| `Alt+E` | Set speed to run                    |
+| `Alt+R` | Set speed to sprint                 |
+| `Up`    | Cycle to the previous combat target |
+| `Down`  | Cycle to the next combat target     |
+| `Alt+A` | Toggle auto-aggro                   |
+
+Auto-aggro requires Criminal Acts to be enabled in-game.
+
+### Automation and utility
+
+These keybinds control small automation features and client utility actions.
+
+| Key       | Action                                         |
+| --------- | ---------------------------------------------- |
+| `Ctrl+A`  | Toggle auto-drinker                            |
+| `Ctrl+M`  | Toggle mining safety                           |
+| `Alt+C`   | Mute chat                                      |
+| `Alt+S`   | Clean up 1 item from the hovered container     |
+| `Shift+S` | Clean up 1000 items from the hovered container |
+| `:`       | Open the command console                       |
+
+Auto-drinker refills stamina automatically when configured. Mining safety is meant to stop unsafe mining before it causes a cave-in.
+
+### Groovy scripting
+
+lionClient includes Groovy scripting support through the old maid scripting system.
+
+Scripts can be bound to function keys in:
+
+```text
+maid.conf
+```
+
+Once configured, use these keybinds:
+
+| Key                       | Action                                    |
+| ------------------------- | ----------------------------------------- |
+| `Shift+F1` to `Shift+F12` | Run the script bound to that function key |
+| `Shift+Esc`               | Stop the currently running script         |
+
+## Features
+
+### Multi-client and session management
+
+The client can run several logged-in accounts at once through the session bar. Each session has its own avatar on the bar, and you can switch between them without launching separate client windows.
+
+The session system was rewritten around a proper session manager. That means session switching, rendering, logout, and disconnect behavior are handled as real client state instead of being hacked around old single-session assumptions.
+
+### Vision, overlays, and information display
+
+lionClient includes the usual custom-client visibility tools, including X-ray, nightvision, tile grid, view distance changes, object hiding, FPS display, and debug overlays.
+
+It also includes information overlays for normal play. This includes the FEP bar, object health bars, item quality, container amount bars, liquid bars, dowsing direction, player names, and kin names. These are meant to reduce the amount of clicking and guessing needed during normal gameplay.
+
+### Alarms and awareness
+
+The client can play alerts when players or animals come into view. This can apply to known and unknown characters, depending on your settings.
+
+The goal is not to replace paying attention. It is there so the client can warn you when something important appears on screen while you are doing repetitive tasks.
+
+### Movement, camera, and combat
+
+Movement speed can be changed directly with keybinds for crawl, walk, run, and sprint. The camera has several modes from older custom clients, including Predictor, Borderizer, Fixator, Pan-O-Rama, and Freestyle.
+
+Combat support includes target highlighting, target cycling, and auto-aggro. Auto-aggro still depends on the game's Criminal Acts setting.
+
+### Automation and repetitive actions
+
+lionClient keeps several older automation features, including auto-hearth, auto-drinker, mining safety, run-on-flask, autosliders, and bulk item cleanup.
+
+These features are there for repetitive client-side actions. They do not remove the need to understand what the game is doing, especially with mining safety and anything involving stamina or combat.
+
+### Map, pathfinding, and navigation
+
+The minimap is enhanced, and the client can display movement paths for yourself and for other characters.
+
+World-map geolocation is included and matches local map data against the live Ferine Legacy map:
+https://ferine-world.ru/legacy_map/
+
+The geolocation uses a 3x3 neighbour-consensus match instead of trusting a single matching tile. This makes false matches much less likely because the surrounding map area has to agree before the client accepts the location.
+
+The client also includes pathfinding and a targeting system.
+
+### Scripting, console, and interface tools
+
+Groovy scripting is supported through the maid scripting system. Scripts can be bound to `Shift+F1` through `Shift+F12`, and the running script can be stopped with `Shift+Esc`.
+
+The client also includes an in-client command console, F-key toolbars, digit toolbars, numpad toolbars, mouse-wheel zoom, fullscreen support, screenshots, smileys, and chat timestamps.
+
+## Client internals, stability, and account handling
+
+lionClient is not just the old client repacked with a new README. The backend work matters because a lot of old Haven client problems come from state being handled loosely across rendering, sessions, resources, and logout.
+
+The multi-client backend is built around a real session manager. Each session is tracked as its own client state, and session switching is handled directly instead of relying on fragile old assumptions. This is what fixes the old crash-on-render behavior and the logout hangs that could happen when the client was forced into multiple sessions.
+
+Disconnects are also handled more cleanly. When you close a session from the session bar, the client sends a real logout to the server instead of just dropping the connection and leaving the character link-dead.
+
+The launcher is also part of the modernization work. It gives the project one normal entry point across Windows, Linux, and macOS, while still allowing helper scripts for people who prefer them. The project builds in CI, runs tests, and produces release artifacts instead of relying on local machine setup and manual packaging.
+
+Account handling is kept local. Passwords are not stored in this repository, and they are not stored in release artifacts. The client stores your username and login token through the operating system's Java Preferences store on your own machine. The plaintext password is not written to disk.
+
+Runtime files are ignored by git, including:
+
+```text
+haven.conf
+map/
+screenshots/
+```
+
+## Build from source
+
+You need:
+
+* JDK 21 or newer
+* Apache Ant
+
+JDK 25 is recommended if you want to match the current development setup.
+
+On macOS, you can select JDK 25 like this:
+
+```sh
+export JAVA_HOME=$(/usr/libexec/java_home -v 25)
+```
+
+Build the client jar:
+
+```sh
+ant jars
+```
+
+Output:
+
+```text
+build/maid.jar
+```
+
+Build the launcher:
+
+```sh
+ant launcher
+```
+
+Output:
+
+```text
+build/lionclient-launcher.jar
+```
+
+Run tests:
+
+```sh
+ant test
+```
+
+Build if needed and launch:
+
+```sh
+./run.sh
+```
+
+Game resources are fetched from the Haven & Hearth resource server on first run.
+`haven-res.jar` is downloaded during the build. It is not redistributed in this repository.
 
 ## Credits
 
-lionClient stands on a long line of open-source work:
+lionClient is based on years of open-source Haven & Hearth client work.
 
-- **Anemone** — the client this is a remake of, by **[romovs](https://github.com/romovs/anemone)**.
-- **Ender's client** — **[EnderWiggin](https://github.com/EnderWiggin/Haven-and-Hearth-client-modified-by-Ender)**.
-- **Groovy Maid** scripting engine — *hnh-groovy-maid*.
-- Autodrink, safe mining, and autosliders ported from **Xcom's client** — **[X-com](https://github.com/X-com/Haven-and-Hearth-client-modified-by-Ender/tree/Ender-Edited)**.
-- The original **Haven & Hearth client** © 2009 **Fredrik Tolf** and **Björn Johannessen**
-  (Seatribe / dolda2000 / loftar), released under the LGPL-3.
-- [JogAmp / JOGL](https://jogamp.org/), [Apache Groovy](https://groovy.apache.org/),
-  [ASM](https://asm.ow2.io/), [ANTLR](https://www.antlr.org/), and [JOrbis / JOgg](http://www.jcraft.com/jorbis/).
+* **Anemone**, by [romovs](https://github.com/romovs/anemone). This is the client lionClient is based on.
+* **Ender's client**, by [EnderWiggin](https://github.com/EnderWiggin/Haven-and-Hearth-client-modified-by-Ender).
+* **Groovy Maid**, the scripting system used by the client.
+* Autodrink, safe mining, and autosliders from **Xcom's client**, by [X-com](https://github.com/X-com/Haven-and-Hearth-client-modified-by-Ender/tree/Ender-Edited).
+* The original **Haven & Hearth client**, copyright 2009 Fredrik Tolf and Björn Johannessen, released under LGPL-3.0.
+* [JogAmp / JOGL](https://jogamp.org/)
+* [Apache Groovy](https://groovy.apache.org/)
+* [ASM](https://asm.ow2.io/)
+* [ANTLR](https://www.antlr.org/)
+* [JOrbis / JOgg](http://www.jcraft.com/jorbis/)
 
-*Haven & Hearth* is a trademark of Seatribe. lionClient is an independent, unofficial project.
+*Haven & Hearth* is a trademark of Seatribe.
+lionClient is an independent, unofficial project.
 
 ## License
 
-Licensed under the **GNU Lesser General Public License v3.0** (with portions under the GPL-3),
-inherited from the upstream Haven & Hearth client. See [`COPYING`](COPYING),
-[`doc/LGPL-3`](doc/LGPL-3), and [`doc/GPL-3`](doc/GPL-3).
+Licensed under the **GNU Lesser General Public License v3.0**, with some portions under GPL-3.0.
+This follows the upstream Haven & Hearth client licensing.
+
+See:
+
+* [`COPYING`](COPYING)
+* [`doc/LGPL-3`](doc/LGPL-3)
+* [`doc/GPL-3`](doc/GPL-3)

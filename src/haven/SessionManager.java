@@ -38,6 +38,7 @@ public final class SessionManager {
 		int i = indexOfUi(ui);
 		if (i < 0)
 			return false;
+		sessions.get(i).endGeoloc();
 		sessions.remove(i);
 		if (sessions.isEmpty()) {
 			activeIndex = -1;

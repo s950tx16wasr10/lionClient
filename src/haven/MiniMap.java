@@ -423,6 +423,14 @@ public class MiniMap extends Widget {
 							mnm = grid.mnm;
 						}
 
+						// Master map (Phase A): enqueue this grid as an observation. Enqueue only —
+						// fingerprinting and DB writes run on a worker thread, never on the render path.
+						if (grid != null && ui.sessionCtx != null) {
+							Tex gtex = grid.getTex();
+							if (gtex instanceof TexI)
+								ui.sessionCtx.geoloc().observeGrid(grid.mnm, cg, ((TexI) gtex).back);
+						}
+
 						Tex tex = null;
 
 						if (mnm != null) {
