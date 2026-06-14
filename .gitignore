@@ -22,3 +22,5 @@ compiled
 /dist-launcher/
 /dist-release/
 /staging/
+/passwd
+/windows.conf

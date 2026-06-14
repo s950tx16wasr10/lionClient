@@ -48,13 +48,10 @@ public class MaidFrame extends MainFrame implements KeyListener {
 		t.start();
 	}
 
-	// Open another session already authenticated as the current account (reuses
-	// the saved auth cookie), landing on character select. Falls back to a blank
-	// login if no account is logged in yet.
-	private void addAltSession() {
-		if (Config.savedAuthck != null)
-			Config.authck = Config.savedAuthck;
-		addSession();
+	// Open another login session (a different account) on its own thread.
+	// Used by the SessionBar "+" button and the Alt+Insert / Ctrl+S shortcuts.
+	public static void newLoginSession() {
+		((MaidFrame) MainFrame.instance).addSession();
 	}
 
 	private static void addSession(SessionData ses) {
@@ -131,12 +128,17 @@ public class MaidFrame extends MainFrame implements KeyListener {
 	// Close (eject) a specific session and end its thread, repairing the active
 	// session. Keeps at least one session open — use logout to return to login.
 	public synchronized static void closeSession(int idx) {
-		if (smgr.count() <= 1)
-			return;
 		ClientSessionContext ctx = smgr.at(idx);
 		if (ctx == null)
 			return;
 		UI ui = ctx.ui();
+		if (smgr.count() <= 1) {
+			// Only one session left: log it out and drop back to the login screen
+			// (the session thread loops back to a fresh login UI). Don't remove the slot.
+			if (ui != null && ui.sess != null)
+				ui.sess.close();
+			return;
+		}
 		Thread t = ctx.thread();
 		if (ui != null && ui.sess != null)
 			ui.sess.close();
@@ -226,9 +228,16 @@ public class MaidFrame extends MainFrame implements KeyListener {
 			case KeyEvent.VK_INSERT:
 				addSession();
 				break;
-			case KeyEvent.VK_N:
-				addAltSession();
-				break;
+			case KeyEvent.VK_1: switchToSession(0); break;
+			case KeyEvent.VK_2: switchToSession(1); break;
+			case KeyEvent.VK_3: switchToSession(2); break;
+			case KeyEvent.VK_4: switchToSession(3); break;
+			case KeyEvent.VK_5: switchToSession(4); break;
+			case KeyEvent.VK_6: switchToSession(5); break;
+			case KeyEvent.VK_7: switchToSession(6); break;
+			case KeyEvent.VK_8: switchToSession(7); break;
+			case KeyEvent.VK_9: switchToSession(8); break;
+			case KeyEvent.VK_0: switchToSession(9); break;
 			case KeyEvent.VK_PAGE_UP:
 				nextSession();
 				break;
@@ -297,8 +306,7 @@ public class MaidFrame extends MainFrame implements KeyListener {
 			}
 
 			MaidFrame.getCurrentSession().sb = new SessionBar(sbc, pwdg);
-			if (MaidFrame.getSessionCount() == 1)
-				MaidFrame.getCurrentSession().sb.visible = false;
+			// SessionBar stays visible even for a single session (multiclient is discoverable)
 
 			Bootstrap bill = new Bootstrap();
 			if (Config.defserv != null) {

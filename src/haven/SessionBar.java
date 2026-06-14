@@ -32,6 +32,8 @@ public class SessionBar extends WindowTrans {
 	}
 
 	public void draw(GOut g) {
+		if (!Config.showSessionBar)
+			return;
 		super.draw(g);
 
 		if (folded)
@@ -42,6 +44,38 @@ public class SessionBar extends WindowTrans {
 		List<SessionData> sess = MaidFrame.getSessionList();
 		for (int i = 0; i < sess.size(); i++)
 			drawAvatar(g, i, sess.get(i));
+		drawAddButton(g, sess.size());
+		drawGrip(g);
+	}
+
+	// Drag handle stacked directly below the fold button, same x and width so the
+	// two line up cleanly — grab here to move the bar.
+	private void drawGrip(GOut g) {
+		int gx = fbtn.c.x + 1;              // nudged 1px right of the fold button
+		int gw = fbtn.sz.x;                 // same width as the fold button
+		int gy = fbtn.c.y + fbtn.sz.y + 2;  // directly below it
+		int gh = 12;
+		g.chcolor(50, 50, 50, 170);
+		g.frect(new Coord(gx, gy), new Coord(gw, gh));
+		g.chcolor(195, 195, 195, 255);
+		for (int i = 0; i < 3; i++)
+			g.frect(new Coord(gx + 2, gy + 3 + i * 4), new Coord(gw - 4, 2));
+		g.chcolor();
+	}
+
+	// "+" button after the last avatar: opens a new login session (another account).
+	private void drawAddButton(GOut g, int count) {
+		int x = LEFT_OFFSET + count * (avasz.x + 2 * BORDER);
+		g.chcolor(color);
+		Window.wbox.draw(g, Coord.z.add(x, 0), avasz.add(Window.wbox.bisz()).add(unborder.mul(2).inv()));
+		g.chcolor(40, 40, 40, 200);
+		g.frect(Coord.z.add(x + BORDER, BORDER), avasz);
+		g.chcolor(Color.GREEN);
+		int cx = x + BORDER + avasz.x / 2;
+		int cy = BORDER + avasz.y / 2;
+		g.frect(new Coord(cx - 9, cy - 2), new Coord(18, 4));
+		g.frect(new Coord(cx - 2, cy - 9), new Coord(4, 18));
+		g.chcolor();
 	}
 
 	private void drawAvatar(GOut g, int index, SessionData sess) {
@@ -103,13 +137,23 @@ public class SessionBar extends WindowTrans {
 		return index;
 	}
 
+	private boolean isAddButton(int x) {
+		if (x <= LEFT_OFFSET)
+			return false;
+		int index = (x - LEFT_OFFSET) / (2 * BORDER + avasz.x);
+		return index == MaidFrame.getSessionCount();
+	}
+
 	@Override
 	protected void recalcsz(Coord max) {
-		if (folded) {
+		if (!Config.showSessionBar) {
+			wsz.x = wsz.y = 0;
+		} else if (folded) {
 			wsz.x = 15;
 			wsz.y = 15;
 		} else {
-			wsz.x = LEFT_OFFSET + (avasz.x + 2 * BORDER) * MaidFrame.getSessionCount();
+			// one extra slot for the "+" (add account) button
+			wsz.x = LEFT_OFFSET + (avasz.x + 2 * BORDER) * (MaidFrame.getSessionCount() + 1);
 			wsz.y = avasz.y + 2 * BORDER;
 		}
 		sz = asz = wsz;
@@ -117,8 +161,12 @@ public class SessionBar extends WindowTrans {
 
 	@Override
 	public boolean mousedown(Coord c, int button) {
+		if (!Config.showSessionBar)
+			return (false);
 		int i = getClickedAvatarIndex(c.x);
-		if (button == 1 && i >= 0) {
+		if (button == 1 && isAddButton(c.x)) {
+			MaidFrame.newLoginSession();
+		} else if (button == 1 && i >= 0) {
 			MaidFrame.switchToSession(i);
 		} else if (button == 3 && i >= 0) {
 			MaidFrame.closeSession(i);
@@ -145,21 +193,34 @@ public class SessionBar extends WindowTrans {
 
 	@Override
 	public Object tooltip(Coord c, boolean again) {
-		Tex tooltip = null;
-		String name = null;
+		if (!Config.showSessionBar)
+			return (null);
+		if (isAddButton(c.x))
+			return RichText.render("$col[120,255,120]{Add account}\n$col[170,170,170]{Click to open another login}", 0).tex();
 
 		int i = getClickedAvatarIndex(c.x);
+		if (i < 0)
+			return RichText.render("$col[170,170,170]{Drag the grip to move this bar}", 0).tex();
+
 		List<SessionData> sess = MaidFrame.getSessionList();
+		UI ui = sess.get(i).getUI();
+		StringBuilder tt = new StringBuilder();
+		if (ui != null && ui.sess != null) {
+			String cn = clean(ui.sess.charname);
+			String un = clean(ui.sess.username);
+			if (cn.length() > 0)
+				tt.append("$col[120,255,120]{").append(cn).append("}\n");
+			if (un.length() > 0)
+				tt.append("$col[150,150,255]{").append(un).append("}\n");
+		} else {
+			tt.append("$col[200,200,200]{(login screen)}\n");
+		}
+		tt.append("$col[170,170,170]{Left-click: switch to this session}\n");
+		tt.append("$col[170,170,170]{Right-click: close (logout)}");
+		return RichText.render(tt.toString(), 0).tex();
+	}
 
-		if (i >= 0)
-			name = sess.get(i).getUI().sess != null ? sess.get(i).getUI().sess.charname : null;
-
-		if (name != null)
-			tooltip = new TexI(Utils.outline2(nfnd.render(name, Color.GREEN).img, Color.BLACK));
-
-		if (tooltip != null)
-			return (tooltip);
-		else
-			return ("");
+	private static String clean(String s) {
+		return (s == null) ? "" : s.replaceAll("[${}]", "");
 	}
 }

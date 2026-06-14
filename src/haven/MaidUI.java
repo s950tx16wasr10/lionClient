@@ -88,8 +88,7 @@ public class MaidUI extends UI {
 			} else if (type.equals("charlist")) {
 				wdg = f.create(c, pwdg, args);
 				MaidFrame.getCurrentSession().sb = new SessionBar(SessionBar.initPos, pwdg);
-				if (MaidFrame.getSessionCount() == 1)
-					MaidFrame.getCurrentSession().sb.visible = false;
+				// SessionBar stays visible even for a single session (multiclient is discoverable)
 			} else {
 				wdg = f.create(c, pwdg, args);
 			}
@@ -100,8 +99,7 @@ public class MaidUI extends UI {
 				mainview = (MapView) wdg;
 
 				MaidFrame.getCurrentSession().sb = new SessionBar(SessionBar.initPos, pwdg);
-				if (MaidFrame.getSessionCount() == 1)
-					MaidFrame.getCurrentSession().sb.visible = false;
+				// SessionBar stays visible even for a single session (multiclient is discoverable)
 			}
 		}
 

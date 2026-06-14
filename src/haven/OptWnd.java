@@ -124,6 +124,13 @@ public class OptWnd extends Window {
 				}
 			}).a = Config.timestamp;
 
+			(new CheckBox(new Coord(10, (y += 35)), tab, "Show session bar (multi-client)") {
+				public void changed(boolean val) {
+					Config.showSessionBar = val;
+					Config.saveOptions();
+				}
+			}).a = Config.showSessionBar;
+
 			(new CheckBox(new Coord(10, (y += 35)), tab, "Show dowsing direcion") {
 				public void changed(boolean val) {
 					Config.showDirection = val;

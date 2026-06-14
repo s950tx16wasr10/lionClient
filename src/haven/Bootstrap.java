@@ -174,10 +174,6 @@ public class Bootstrap implements UI.Receiver {
 				}
 			}
 			ui.uimsg(1, "prg", "Connecting...");
-			// Remember this account's auth cookie so the user can open additional
-			// characters (alts) without re-entering credentials.
-			Config.authuser = username;
-			Config.savedAuthck = cookie;
 			try {
 				sess = new Session(InetAddress.getByName(address), username, cookie);
 			} catch (UnknownHostException e) {

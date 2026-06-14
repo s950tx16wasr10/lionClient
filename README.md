@@ -6,8 +6,8 @@
 
 <p align="center">
   A modern remake of the <a href="https://github.com/romovs/anemone">Anemone</a> client for
-  <a href="https://www.havenandhearth.com/">Haven &amp; Hearth</a> (Legacy world).<br>
-  Builds and runs on current Java (JDK&nbsp;21–25) and Apple&nbsp;Silicon — no Rosetta.
+  <a href="https://www.havenandhearth.com/">Haven &amp; Hearth</a> (Legacy).<br>
+  Builds and runs on current Java (JDK&nbsp;21–25)
 </p>
 
 <p align="center">
@@ -29,28 +29,89 @@ codebase up to date so it builds and runs on **current Java (JDK 21–25)** and 
 This is an **unofficial, fan-made** client and is **not affiliated with or endorsed by Seatribe**,
 the developers of Haven & Hearth. See [Credits](#credits).
 
+## How to use
+
+Most of lionClient's power is in **toggles and keybinds that the game itself never tells you about**. Here's the map.
+
+### Multiple accounts (multi-client)
+
+Run several accounts at once — one character per account, which is a game rule, so true multi-boxing means logging in **different accounts**.
+
+- A **session bar** sits at the top of the screen (turn it on/off in **Options → "Show session bar (multi-client)"**, on by default).
+- Click the green **`+`** on the bar — or press **`Alt+Insert`** / **`Ctrl+S`** — to open another login, then sign in a **different account**.
+- **Left-click** a session's avatar to **switch** to it; **`Alt+Page Up`** / **`Alt+Page Down`** cycle through sessions.
+- **Right-click** a session's avatar to **close** it — this sends a real logout to the server (clean disconnect, not a link-dead character).
+
+### Hidden keybinds
+
+**Vision & overlays**
+
+| Key | Action |
+|-----|--------|
+| `Ctrl+X` | X-ray — see through terrain & objects |
+| `Ctrl+N` | Nightvision |
+| `Ctrl+G` | Tile grid overlay |
+| `Ctrl+H` | Hide objects (walls, idols, supports, …) |
+| `Ctrl+F` | FPS counter |
+| `Ctrl+D` | Debug text overlay (FPS, memory, caches) |
+
+**Windows & camera**
+
+| Key | Action |
+|-----|--------|
+| `Ctrl+B` | Toggle Kin / Buddy window |
+| `Ctrl+T` | Toggle Character window |
+| `Home` | Reset the camera |
+| `End` | Take a screenshot (saved to `screenshots/`) |
+
+**Movement & combat**
+
+| Key | Action |
+|-----|--------|
+| `Alt+Q` / `Alt+W` / `Alt+E` / `Alt+R` | Speed: crawl / walk / run / sprint |
+| `Up` / `Down` | Cycle the current combat target |
+| `Alt+A` | Toggle auto-aggro (needs Criminal Acts ON) |
+
+**Automation & misc**
+
+| Key | Action |
+|-----|--------|
+| `Ctrl+A` | Auto-drinker (auto-refill stamina) |
+| `Ctrl+M` | Mining safety (halts risky mining) |
+| `Alt+C` | Mute chat |
+| `Alt+S` | Clean up **1** item from the hovered container |
+| `Shift+S` | Clean up **1000** items from the hovered container |
+| `:` | Open the command console |
+
+**Scripting (Groovy)**
+
+| Key | Action |
+|-----|--------|
+| `Shift+F1` … `Shift+F12` | Run the script bound to that F-key (configured in `maid.conf`) |
+| `Shift+Esc` | Stop the running script |
+
+Everything else (FEP bar, health bars, alarms, name overlays, camera modes, toolbars, screenshots, …) is toggled in the **Options** window.
+
 ## Features
 
-Inherited from Anemone and its ancestors:
+### Gameplay & quality-of-life
 
-- **Multi-session** support — play several characters at once
-- On-screen **FEP bar** and container amount / liquid bars
-- **Targeting** and object **health statuses**
-- **Geolocation** and an enhanced **minimap**
-- **Alarms** for players / animals (known & unknown)
-- **Pathfinding** framework
-- Improved **login screen**
-- Expanded **Groovy scripting API** with F-key scripts
-- Quality-of-life overlays — x-ray, hidden objects, radius, names, nightvision, screenshots, and more
+- **Multi-client** — run several accounts side by side via the session bar (see [How to use](#how-to-use)).
+- **Vision overlays** — X-ray, nightvision, tile grid, view distance, and a *hide objects* filter (walls, village idols, mine supports, bushes, flavor objects, …).
+- **Info overlays** — on-screen **FEP bar**, object **health** bars, **item quality**, container amount/liquid bars, dowsing direction, and always-on player & kin **names**.
+- **Alarms** — audible alerts when players or animals (known *or* unknown) come into view.
+- **Combat** — target highlighting, combat-target cycling, and **auto-aggro**.
+- **Automation** — auto-hearth, auto-drinker, mining safety, run-on-flask, and bulk item cleanup.
+- **Movement & camera** — one-key speed control and several camera modes (Predictor, Borderizer, Fixator, Pan-O-Rama, Freestyle, …).
+- **Map** — enhanced minimap, geolocation, and movement **path display** (your own and others').
+- **Pathfinding** and a **targeting** system.
+- **Groovy scripting** — bind scripts to `Shift+F1`–`F12`, plus an in-client command console.
+- Toolbars (F-key / digit / numpad), mouse-wheel zoom, screenshots, smileys & chat timestamps, fullscreen.
 
-Added in lionClient (modernization):
+### Stability & modernization
 
-- Builds & runs on **JDK 21–25**, **native arm64** macOS (no Rosetta, no x86 emulation)
-- **JogAmp / JOGL 2.6.0** graphics stack with universal / arm64 natives
-- **Apache Groovy 4** (replaces the end-of-life Groovy 1.8)
-- Updated **TLS certificate** for the Legacy authentication server
-- A **cross-platform launcher jar** for Windows / macOS / Linux
-- **Continuous integration** (build + unit tests) and **prebuilt release downloads**
+- Runs on **current Java (JDK 21–25)**; the multi-client is rewritten around a proper session manager that fixes the old crash-on-render and logout-hang bugs, and disconnects now log out cleanly server-side.
+- **Cross-platform launcher**, CI build + tests, and prebuilt release downloads.
 
 ## Download & run
 

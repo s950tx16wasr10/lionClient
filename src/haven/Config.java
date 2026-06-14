@@ -65,7 +65,6 @@ import ender.SkillAvailability.Combat;
 public class Config {
 	public static byte[] authck;
 	public static String authuser;
-	public static byte[] savedAuthck; // last successful auth cookie, reused to open same-account alts
 	public static String authserv;
 	public static String defserv;
 	public static URL resurl, mapurl;
@@ -114,6 +113,7 @@ public class Config {
 	public static boolean newclaim;
 	public static boolean showq;
 	public static boolean showpath;
+	public static boolean showSessionBar = true;
 	public static Map<String, Map<String, Float>> FEPMap = new HashMap<String, Map<String, Float>>();
 	public static Map<String, CurioInfo> curios = new HashMap<String, CurioInfo>();
 	public static Map<String, ItemType> itemTypes = new HashMap<String, ItemType>();
@@ -709,6 +709,7 @@ public class Config {
 		newclaim = options.getProperty("newclaim", "true").equals("true");
 		showq = options.getProperty("showq", "true").equals("true");
 		showpath = options.getProperty("showpath", "false").equals("true");
+		showSessionBar = options.getProperty("showSessionBar", "true").equals("true");
 		showgobpath = options.getProperty("showgobpath", "false").equals("true");
 		showothergobpath = options.getProperty("showothergobpath", "false").equals("true");
 		highlightSkills = options.getProperty("highlightSkills", "false").equals("true");
@@ -826,6 +827,7 @@ public class Config {
 		options.setProperty("newclaim", newclaim ? "true" : "false");
 		options.setProperty("showq", showq ? "true" : "false");
 		options.setProperty("showpath", showpath ? "true" : "false");
+		options.setProperty("showSessionBar", showSessionBar ? "true" : "false");
 		options.setProperty("showgobpath", showgobpath ? "true" : "false");
 		options.setProperty("showothergobpath", showothergobpath ? "true" : "false");
 		options.setProperty("highlightSkills", highlightSkills ? "true" : "false");

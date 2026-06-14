@@ -683,9 +683,10 @@ public class Session {
 	}
 
 	public void close() {
+		// Interrupt only the writer: its handler sends MSG_CLOSE to the server (so
+		// the game registers a clean logout instead of a link-dead drop) and waits
+		// for the close handshake before stopping the ticker and reader.
 		sworker.interrupt();
-		ticker.interrupt(); // new
-		rworker.interrupt(); // new
 	}
 
 	public synchronized boolean alive() {
