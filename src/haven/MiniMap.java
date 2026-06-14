@@ -293,7 +293,7 @@ public class MiniMap extends Widget {
 					}
 					String mnm = (grid == null) ? coordHashes.get(cg) : grid.mnm;;
 					Tex tex = getsimple(mnm);
-					return ((TexI)tex).back;
+					return (tex instanceof TexI) ? ((TexI)tex).back : null;
 				}
 			}
 		}
@@ -302,6 +302,78 @@ public class MiniMap extends Widget {
 	}
 	
 	
+	/** Absolute grid coordinate of the grid the player currently stands in (null if unknown). */
+	public Coord getPlayerGridCoord() {
+		double scale = getScale();
+		Coord hsz = sz.div(scale);
+		Coord tc = mv.mc.div(tilesz);
+		Coord ulg = tc.div(cmaps);
+		while ((ulg.x * cmaps.x) - tc.x + (hsz.x / 2) > 0)
+			ulg.x--;
+		while ((ulg.y * cmaps.y) - tc.y + (hsz.y / 2) > 0)
+			ulg.y--;
+
+		Gob player = ui.sess.glob.oc.getgob(ui.mainview.playergob);
+		if (player == null)
+			return null;
+		Coord ptc = hsz.div(2).sub(tc).add(player.getc().div(tilesz));
+
+		for (int y = ulg.y; (y * cmaps.y) - tc.y + (hsz.y / 2) < hsz.y; y++) {
+			for (int x = ulg.x; (x * cmaps.x) - tc.x + (hsz.x / 2) < hsz.x; x++) {
+				Coord cg = new Coord(x, y);
+				Coord gwc = cg.mul(cmaps).add(tc.inv()).add(hsz.div(2));
+				if (ptc.x >= gwc.x && ptc.x <= gwc.x + cmaps.x && ptc.y >= gwc.y && ptc.y <= gwc.y + cmaps.y)
+					return cg;
+			}
+		}
+		return null;
+	}
+
+	/** Simplified (tile-colour) minimap image for an arbitrary grid, or null if not mapped yet. */
+	public BufferedImage getGridTile(Coord cg) {
+		Grid grid;
+		synchronized (ui.sess.glob.map.grids) {
+			grid = ui.sess.glob.map.grids.get(cg);
+		}
+		String mnm = (grid == null) ? coordHashes.get(cg) : grid.mnm;
+		if (mnm != null) {
+			Tex tex = getsimple(mnm);
+			if (tex instanceof TexI)
+				return ((TexI) tex).back;
+		}
+		// Off-screen neighbours may not be in the simple-tex cache yet; render on demand.
+		if (grid != null) {
+			Tex tex = grid.getTex();
+			if (tex == null) {
+				grid.render();
+				tex = grid.getTex();
+			}
+			if (tex instanceof TexI)
+				return ((TexI) tex).back;
+		}
+		return null;
+	}
+
+	/**
+	 * Simplified minimap images for the (2*radius+1)^2 block of grids centred on the
+	 * player, keyed by grid offset from the player's grid. Unmapped grids are simply
+	 * absent. Used by the geolocation consensus matcher to disambiguate hash collisions.
+	 */
+	public java.util.Map<Coord, BufferedImage> getNeighborhoodTiles(int radius) {
+		java.util.Map<Coord, BufferedImage> out = new TreeMap<Coord, BufferedImage>();
+		Coord center = getPlayerGridCoord();
+		if (center == null)
+			return out;
+		for (int dy = -radius; dy <= radius; dy++) {
+			for (int dx = -radius; dx <= radius; dx++) {
+				BufferedImage img = getGridTile(center.add(dx, dy));
+				if (img != null)
+					out.put(new Coord(dx, dy), img);
+			}
+		}
+		return out;
+	}
+
 	public void draw(GOut og) {
 		double scale = getScale();
 		Coord hsz = sz.div(scale);

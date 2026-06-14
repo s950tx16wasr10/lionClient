@@ -103,7 +103,7 @@ Everything else (FEP bar, health bars, alarms, name overlays, camera modes, tool
 - **Combat** — target highlighting, combat-target cycling, and **auto-aggro**.
 - **Automation** — auto-hearth, auto-drinker, mining safety, run-on-flask, and bulk item cleanup.
 - **Movement & camera** — one-key speed control and several camera modes (Predictor, Borderizer, Fixator, Pan-O-Rama, Freestyle, …).
-- **Map** — enhanced minimap, geolocation, and movement **path display** (your own and others').
+- **Map** — enhanced minimap, **world-map geolocation** (3×3 neighbour-consensus matching, aligned 1:1 with the live [Ferine map](https://ferine-world.ru/legacy_map/) — no false matches), and movement **path display** (your own and others').
 - **Pathfinding** and a **targeting** system.
 - **Groovy scripting** — bind scripts to `Shift+F1`–`F12`, plus an in-client command console.
 - Toolbars (F-key / digit / numpad), mouse-wheel zoom, screenshots, smileys & chat timestamps, fullscreen.

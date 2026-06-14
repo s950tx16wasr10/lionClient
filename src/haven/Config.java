@@ -119,6 +119,9 @@ public class Config {
 	public static Map<String, ItemType> itemTypes = new HashMap<String, ItemType>();
 	public static Map<String, Node.Type> obTypes = new HashMap<String, Node.Type>();
 	public static Map<Short, List<MapTileData>> geoLocs = new HashMap<Short, List<MapTileData>>();
+	// Coordinate-indexed view of geoloc.dat (packed (c1,c2) -> fingerprint) for O(1)
+	// neighbor-consensus lookups. Coords are in Ferine's frame (geoloc.dat is reframed).
+	public static Map<Long, MapTileData> geoLocByCoord = new HashMap<Long, MapTileData>();
 	public static Map<String, SkillAvailability> skills;
 	public static Map<String, String> crafts = new HashMap<String, String>();
 	public static Map<String, String> beasts = new HashMap<String, String>();
@@ -553,6 +556,11 @@ public class Config {
 		}
 	}
 	
+	/** Pack a tile coordinate (c1,c2) into a long key for {@link #geoLocByCoord}. */
+	public static long packGeoCoord(int c1, int c2) {
+		return ((long)(c1 & 0xffff) << 16) | (c2 & 0xffff);
+	}
+
 	private static void loadGeoloc() {
 		DataInputStream is = null;
 		try {
@@ -572,7 +580,9 @@ public class Config {
 	    			geoLocs.put(weight, geodatas);
 	    		}
 
-    			geodatas.add(new MapTileData(weight, hash, c1, c2));
+    			MapTileData mtd = new MapTileData(weight, hash, c1, c2);
+    			geodatas.add(mtd);
+    			geoLocByCoord.put(packGeoCoord(c1, c2), mtd);
 		    }
 			
 		    is.close();

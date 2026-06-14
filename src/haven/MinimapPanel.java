@@ -212,7 +212,7 @@ public class MinimapPanel extends Window {
 					    Desktop desktop = Desktop.isDesktopSupported() ? Desktop.getDesktop() : null;
 					    if (desktop != null && desktop.isSupported(Desktop.Action.BROWSE)) {
 					        try {
-					            desktop.browse(new URI(String.format("http://sabinati.com/HavenMap/?x=%s&y=%s&zoom=9", geodata.c1, geodata.c2)));
+					            desktop.browse(new URI(String.format("https://ferine-world.ru/legacy_map/#x=%s&y=%s&zoom=9", geodata.c1, geodata.c2)));
 					        } catch (Exception e) {
 					            e.printStackTrace();
 					        }
@@ -238,38 +238,93 @@ public class MinimapPanel extends Window {
 	}
 	
 	
-	private MapTileData findMapTileMatch(BufferedImage img) throws GeolocException {
-		int THRESHOLD = 300;
-		
-		img = Geoloc.preprocessMapTile(img);
-		MapTileData curMtd = Geoloc.getHash(img);
-		 
-		if (curMtd.weight == 0)
-			throw new GeolocException("Stand next to a river and try again!");
-		
-		List<MapTileData> mtds = new ArrayList<MapTileData>();
+	// 8 dihedral orientations of a square grid: (dx,dy) -> (a*dx+b*dy, c*dx+d*dy).
+	// The mapping between the client's grid axes and the geoloc/Ferine frame isn't known
+	// up front, so consensus tries all eight and keeps whichever makes the neighbours agree.
+	private static final int[][] ORIENT = {
+		{1, 0, 0, 1}, {0, -1, 1, 0}, {-1, 0, 0, -1}, {0, 1, -1, 0},
+		{1, 0, 0, -1}, {-1, 0, 0, 1}, {0, 1, 1, 0}, {0, -1, -1, 0}
+	};
 
-		for (int i = 0; i < THRESHOLD; i++) {
-			if (Config.geoLocs.containsKey((short)(curMtd.weight+i)))
-				mtds.addAll(Config.geoLocs.get((short)(curMtd.weight+i)));
-			if (Config.geoLocs.containsKey((short)(curMtd.weight-i)))
-				mtds.addAll(Config.geoLocs.get((short)(curMtd.weight-i)));
+	/**
+	 * Locate the player by fingerprinting the 3x3 block of grids around them and requiring
+	 * the neighbours to line up with geoloc.dat at one consistent orientation. A single
+	 * tile's pHash can collide with far-away tiles, but a 3x3 arrangement is effectively
+	 * unique, so this rejects collision-induced false matches instead of reporting a wrong
+	 * tile. When it can't get a confident fix it throws rather than guess. The {@code img}
+	 * argument is ignored (kept for call-site compatibility); the neighbourhood is sampled
+	 * directly. The returned MapTileData carries the matched Ferine coordinate in c1/c2.
+	 */
+	private MapTileData findMapTileMatch(BufferedImage img) throws GeolocException {
+		final int RADIUS = 1, T_CENTER = 10, T_NEIGH = 10;
+
+		java.util.Map<Coord, BufferedImage> tiles = mm.getNeighborhoodTiles(RADIUS);
+		if (tiles.isEmpty())
+			throw new GeolocException("Open the map where you're standing and try again.");
+
+		// Fingerprint the neighbourhood; waterless tiles carry no usable features.
+		java.util.Map<Coord, MapTileData> fps = new java.util.TreeMap<Coord, MapTileData>();
+		for (java.util.Map.Entry<Coord, BufferedImage> e : tiles.entrySet()) {
+			MapTileData fp = Geoloc.getHash(Geoloc.preprocessMapTile(e.getValue()));
+			if (fp.weight > 0)
+				fps.put(e.getKey(), fp);
 		}
-		
-		if (mtds.size() == 0)
-			throw new GeolocException("This location doesn't seem to have been mapped yet.");
-		
-		MapTileData bestMatch = null;
-		int best = Integer.MAX_VALUE;
-		for (MapTileData mtd : mtds) {
-			int dist = Geoloc.hammingDistance(mtd.hash, curMtd.hash);
-			if (dist < best) {
-				best = dist;
-				bestMatch = mtd;
+
+		MapTileData center = fps.get(Coord.z);
+		if (center == null)
+			throw new GeolocException("No water nearby for a fix - move toward a river or coast and retry.");
+
+		// Centre candidates: every mapped tile whose fingerprint is close to the centre's.
+		// Collisions mean several far-apart candidates may appear; consensus picks the real one.
+		List<MapTileData> cands = new ArrayList<MapTileData>();
+		for (MapTileData r : Config.geoLocByCoord.values()) {
+			if (Geoloc.hammingDistance(r.hash, center.hash) <= T_CENTER)
+				cands.add(r);
+		}
+		if (cands.isEmpty())
+			throw new GeolocException("This area hasn't been mapped yet.");
+
+		int availNeighbors = fps.size() - 1;
+
+		// Score each (candidate, orientation) by how many neighbours land on a matching tile.
+		MapTileData best = null;
+		int bestScore = -1, bestCenterDist = Integer.MAX_VALUE;
+		for (MapTileData cc : cands) {
+			int ccDist = Geoloc.hammingDistance(cc.hash, center.hash);
+			for (int[] m : ORIENT) {
+				int score = 0;
+				for (java.util.Map.Entry<Coord, MapTileData> e : fps.entrySet()) {
+					Coord off = e.getKey();
+					if (off.x == 0 && off.y == 0)
+						continue;
+					int ex = cc.c1 + m[0] * off.x + m[1] * off.y;
+					int ey = cc.c2 + m[2] * off.x + m[3] * off.y;
+					MapTileData exp = Config.geoLocByCoord.get(Config.packGeoCoord(ex, ey));
+					if (exp != null && Geoloc.hammingDistance(exp.hash, e.getValue().hash) <= T_NEIGH)
+						score++;
+				}
+				if (score > bestScore || (score == bestScore && ccDist < bestCenterDist)) {
+					bestScore = score;
+					bestCenterDist = ccDist;
+					best = cc;
+				}
 			}
 		}
 
-		return bestMatch;
+		// Require enough water-bearing neighbours to agree; otherwise refuse to guess.
+		int need = Math.max(2, (availNeighbors + 1) / 2);
+		boolean confident = (availNeighbors >= 2) && (bestScore >= need);
+		if (!confident) {
+			int strong = 0;
+			for (MapTileData cc : cands)
+				if (Geoloc.hammingDistance(cc.hash, center.hash) <= 2)
+					strong++;
+			boolean uniqueStrong = (bestCenterDist <= 2) && (strong == 1);
+			if (!uniqueStrong)
+				throw new GeolocException("Couldn't get a confident fix here (ambiguous water shape). Walk around to map more land, then retry.");
+		}
+
+		return best;
 	}
 
 	private void loadpos() {
