@@ -4,13 +4,14 @@ import java.awt.image.BufferedImage;
 import java.util.List;
 
 /**
- * Persistent master-map store (revised plan, Phase A). Holds observed tiles, the
- * stitched global map, and the versioned geolocation index. The concrete
- * implementation is {@link SQLiteMasterMapStore}; this interface exists so the rest of
- * the client can depend on the API rather than SQLite directly.
+ * Persistent master-map store (revised basemap-optional plan, Phase A). Holds local
+ * session observations, the anchor state machine, and the user-owned global map built
+ * via non-destructive revisions + conflicts. The concrete implementation is
+ * {@link SQLiteMasterMapStore}.
  *
- * <p>All coordinates marked {@code ferine*} are in the canonical Ferine legacy tile
- * frame (the same frame the reframed {@code geoloc.dat} now uses).
+ * <p>Invariants: only anchored sessions commit global tiles; commits never destructively
+ * overwrite (new revisions, or a recorded conflict); ambiguous data is stored but left
+ * uncommitted. Coordinates marked {@code ferine*} are in the canonical Ferine frame.
  */
 public interface MasterMapStore extends AutoCloseable {
 
@@ -29,22 +30,28 @@ public interface MasterMapStore extends AutoCloseable {
 
 	void endSession(long sessionId);
 
-	/** Store a freshly observed minimap grid tile (image deduped by SHA-256). Not yet anchored. */
+	/** Record the session's anchor state (status, session->Ferine offset, confidence, source). */
+	void setSessionAnchor(long sessionId, String status, Integer offsetX, Integer offsetY,
+	                      double confidence, String source, boolean locked);
+
+	/** Store a freshly observed minimap grid tile as a local (un-committed) observation. */
 	SavedTile saveObservedTile(long sessionId, String gridName, int sessionX, int sessionY,
-	                           BufferedImage image, TileFingerprint fingerprintOrNull);
+	                           BufferedImage image, PermanentTerrainFingerprint fingerprint);
 
-	/** Attach a resolved Ferine coordinate + confidence to a previously observed tile. */
-	void anchorObservedTile(long observedTileId, int ferineX, int ferineY, double confidence);
+	/** Record a candidate session->global offset considered by the anchor resolver. */
+	long addAnchorCandidate(long sessionId, int offsetX, int offsetY, double confidence,
+	                        int supportingTiles, int conflictingTiles, double score, String source, String status);
 
-	/** Insert/refresh the best-known image for a Ferine coordinate in the stitched global map. */
-	void upsertGlobalTile(int ferineX, int ferineY, String imageSha256, double confidence, long sessionId);
+	/**
+	 * Safely commit an observed tile to the global map at a Ferine coordinate. Inserts a new
+	 * revision when the coord is new or the terrain matches (visual change); records a
+	 * conflict instead of overwriting when the permanent (water) terrain disagrees.
+	 */
+	void commitObservedTile(long observedId, int ferineX, int ferineY, double confidence,
+	                        long waterHash, int waterWeight, String imageSha256, long sessionId);
 
-	/** Load stored global tiles whose Ferine coords fall in the inclusive range. */
+	/** Load committed global tiles whose Ferine coords fall in the inclusive range. */
 	List<MapTileImage> loadGlobalTilesInRange(int minX, int minY, int maxX, int maxY);
-
-	/** Insert/replace a row in the versioned geolocation index (used by the Phase B Ferine crawl). */
-	void putIndexTile(String mapId, int ferineX, int ferineY, int algorithmVersion,
-	                  int blueWeight, long phash, String sourceUrl, String imageSha256);
 
 	String getMetadata(String key);
 

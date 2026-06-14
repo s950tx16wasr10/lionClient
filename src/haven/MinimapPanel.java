@@ -329,7 +329,7 @@ public class MinimapPanel extends Window {
 		if (confident && best != null && ui != null && ui.sessionCtx != null) {
 			Coord pcg = mm.getPlayerGridCoord();
 			if (pcg != null)
-				ui.sessionCtx.geoloc().noteMatch(pcg, best.c1, best.c2, bestScore / (double) Math.max(1, availNeighbors));
+				ui.sessionCtx.geoloc().noteMatch(pcg, best.c1, best.c2, bestScore / (double) Math.max(1, availNeighbors), bestScore);
 		}
 
 		return best;
