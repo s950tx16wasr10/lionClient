@@ -67,7 +67,7 @@ public final class GeolocManager {
 	// teleports / layer changes; the anchor + observation cache are per-segment and reset
 	// on a split. Mutated only on the worker thread (except the render-side throttle below).
 	private volatile long currentSegmentId = -1;
-	private int segmentIndex = 0;                 // last used segment_index for this session
+	private volatile int segmentIndex = 0;        // last used segment_index for this session
 	private volatile int segmentLayer = MapLayer.SURFACE;  // current segment's player layer
 	private Coord lastPlayerTile;                 // last sampled player tile coord
 	private boolean pendingTeleport = false;      // set when a travel destination is chosen (Phase 11)
@@ -602,6 +602,16 @@ public final class GeolocManager {
 	/** The current segment's player layer ({@link MapLayer}). */
 	public int currentLayer() {
 		return segmentLayer;
+	}
+
+	/** The current map session's id, or -1 if none (read-only, for UI display). */
+	public long currentMapSessionId() {
+		return mapSessionId;
+	}
+
+	/** The current segment's 1-based index within the session (0 if none). */
+	public int currentSegmentIndex() {
+		return segmentIndex;
 	}
 
 	/** True if the current segment has a confident anchor. */

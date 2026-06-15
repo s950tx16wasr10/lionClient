@@ -16,10 +16,12 @@ final class MasterMapTheme {
 	static final Color PANEL_ROW2 = new Color(0x24, 0x30, 0x2A);
 
 	static final Color GOLD = new Color(0xC1, 0x9A, 0x3E);
-	static final Color GOLD_DARK = new Color(0x8A, 0x64, 0x2B);
-	static final Color BROWN = new Color(0x5D, 0x37, 0x1B);
-	static final Color WOOD = new Color(0x73, 0x43, 0x22);
-	static final Color WOOD_DARK = new Color(0x4A, 0x2D, 0x18);
+	static final Color GOLD_DARK = new Color(0x7A, 0x54, 0x22);
+	static final Color GOLD_TEXT = new Color(0xF1, 0xD7, 0x7A);
+	static final Color BROWN = new Color(0x4A, 0x2C, 0x16);
+	static final Color WOOD = new Color(0x6A, 0x3B, 0x1E);       // darker, less orange (§6.2)
+	static final Color WOOD_HI = new Color(0x84, 0x52, 0x2E);    // subtle top highlight
+	static final Color WOOD_DARK = new Color(0x4D, 0x2B, 0x16);  // pressed
 
 	static final Color TEXT = new Color(0xE6, 0xE2, 0xC8);
 	static final Color TEXT_MUTED = new Color(0xA9, 0xAD, 0x9A);
@@ -52,13 +54,17 @@ final class MasterMapTheme {
 		g.chcolor();
 	}
 
-	/** A wooden button with gold trim. {@code pressed} darkens the wood. */
+	/** A wooden button with gold trim, subtle top highlight, and a darker pressed state. */
 	static void wood(GOut g, int x, int y, int w, int h, String text, boolean pressed) {
 		g.chcolor(pressed ? WOOD_DARK : WOOD);
 		g.frect(new Coord(x, y), new Coord(w, h));
+		if (!pressed) {
+			g.chcolor(WOOD_HI);
+			g.frect(new Coord(x + 1, y + 1), new Coord(w - 2, 2));
+		}
 		g.chcolor(GOLD_DARK);
 		g.rect(new Coord(x, y), new Coord(w, h));
-		g.chcolor(TEXT);
+		g.chcolor(GOLD_TEXT);
 		g.atext(text, new Coord(x + w / 2, y + h / 2), 0.5, 0.5);
 		g.chcolor();
 	}
