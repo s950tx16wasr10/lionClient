@@ -33,11 +33,12 @@ import java.sql.Statement;
  *   <li>v6 — layer-aware {@code tile_conflicts} (report §8.5; omitted from the §4 list).</li>
  *   <li>v7 — relabel layer 99 "Non-Surface Unknown" + add interior/cellar layers (probe handoff §2).</li>
  *   <li>v8 — segment environment classification columns + segment_environment_observations (handoff §4).</li>
+ *   <li>v9 — cave-layer relative/absolute graph: cave_layer_nodes + cave_layer_edges (handoff §6).</li>
  * </ul>
  */
 final class SQLiteSchemaMigrator {
 	/** Highest schema version this build knows how to produce. */
-	static final int TARGET_VERSION = 8;
+	static final int TARGET_VERSION = 9;
 
 	private final Connection db;
 
@@ -58,6 +59,7 @@ final class SQLiteSchemaMigrator {
 		if (version < 6) step(6);
 		if (version < 7) step(7);
 		if (version < 8) step(8);
+		if (version < 9) step(9);
 		setMetadata("schema_version", String.valueOf(getUserVersion()));
 	}
 
@@ -74,6 +76,7 @@ final class SQLiteSchemaMigrator {
 				case 6: migrateToV6(); break;
 				case 7: migrateToV7(); break;
 				case 8: migrateToV8(); break;
+				case 9: migrateToV9(); break;
 				default: throw new SQLException("unknown migration target v" + target);
 			}
 			setUserVersion(target);
@@ -358,6 +361,23 @@ final class SQLiteSchemaMigrator {
 			"observed_at INTEGER NOT NULL, evidence_type TEXT NOT NULL, evidence_value TEXT, resource_name TEXT, " +
 			"tile_sample_x INTEGER, tile_sample_y INTEGER, confidence REAL NOT NULL DEFAULT 0.0, notes TEXT)");
 		exec("CREATE INDEX IF NOT EXISTS idx_segenv_segment ON segment_environment_observations(segment_id)");
+	}
+
+	// ---- v9: cave-layer relative/absolute graph ---------------------------------------
+
+	private void migrateToV9() throws SQLException {
+		exec("CREATE TABLE IF NOT EXISTS cave_layer_nodes (" +
+			"id INTEGER PRIMARY KEY AUTOINCREMENT, local_island_id INTEGER, segment_id INTEGER, " +
+			"relative_group_id INTEGER, relative_depth INTEGER, absolute_layer_id INTEGER, " +
+			"confidence REAL NOT NULL DEFAULT 0.0, source TEXT NOT NULL, created_at INTEGER NOT NULL, " +
+			"updated_at INTEGER NOT NULL)");
+		exec("CREATE TABLE IF NOT EXISTS cave_layer_edges (" +
+			"id INTEGER PRIMARY KEY AUTOINCREMENT, from_node_id INTEGER NOT NULL, to_node_id INTEGER NOT NULL, " +
+			"delta_depth INTEGER NOT NULL, transition_type TEXT NOT NULL, source_resource TEXT, source_poi_id INTEGER, " +
+			"confidence REAL NOT NULL DEFAULT 0.0, observed_at INTEGER NOT NULL, session_id INTEGER, segment_id INTEGER, " +
+			"notes TEXT)");
+		exec("CREATE INDEX IF NOT EXISTS idx_cave_nodes_segment ON cave_layer_nodes(segment_id)");
+		exec("CREATE INDEX IF NOT EXISTS idx_cave_edges_from ON cave_layer_edges(from_node_id)");
 	}
 
 	// ---- helpers ----------------------------------------------------------------------
