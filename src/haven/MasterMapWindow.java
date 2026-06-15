@@ -92,9 +92,15 @@ public class MasterMapWindow extends Window {
 	private volatile boolean sessionsLoaded = false, sessionsRequested = false;
 	private long browseSessionId = -1;
 
+	// selection (right-hand inspector)
+	private int selType = 0; // 0 = none, 1 = tile
+	private int selFx, selFy, selLayer;
+	private boolean selBrowse, selHasTile;
+	private final List<int[]> inspHits = new ArrayList<int[]>(); // [actionCode, x, y, w, h]
+
 	// interaction
 	private boolean rsm = false, panning = false;
-	private Coord rzoff = Coord.z, panLast = Coord.z;
+	private Coord rzoff = Coord.z, panLast = Coord.z, panDown = Coord.z;
 	private int dragResizer = 0, dragStartW = 0;
 	private Coord dragStart = Coord.z;
 
@@ -644,29 +650,77 @@ public class MasterMapWindow extends Window {
 
 	private void drawInspector(GOut g) {
 		MasterMapTheme.frame(g, rightX, bodyY, rightW, bodyH, MasterMapTheme.PANEL);
+		inspHits.clear();
 		if (!rightExpanded) {
 			MasterMapTheme.wood(g, rightX + 3, bodyY + 6, 22, 22, "<", false);
 			return;
 		}
-		MasterMapTheme.well(g, rightX + 10, bodyY + 12, 34, 34);
-		MasterMapTheme.text(g, "No Selection", rightX + 52, bodyY + 12, MasterMapTheme.GOLD);
-		MasterMapTheme.text(g, "Parchment inspector", rightX + 52, bodyY + 30, MasterMapTheme.TEXT_MUTED);
 		MasterMapTheme.wood(g, rightX + rightW - 26, bodyY + 6, 20, 20, ">", false);
-		MasterMapTheme.divider(g, rightX + 8, bodyY + INSP_HEADER_H, rightW - 16);
-		// compact instruction card near the top (no dead centre, no stray action buttons)
-		int cy = bodyY + INSP_HEADER_H + 10;
-		MasterMapTheme.text(g, "Select something on the map:", rightX + 12, cy, MasterMapTheme.TEXT);
-		String[] items = {"Tile", "Mark", "Claim", "Road sign", "Segment"};
-		for (int i = 0; i < items.length; i++)
-			MasterMapTheme.text(g, "  -  " + items[i], rightX + 16, cy + 20 + i * 18, MasterMapTheme.TEXT_MUTED);
-		MasterMapTheme.divider(g, rightX + 8, cy + 20 + items.length * 18 + 8, rightW - 16);
-		MasterMapTheme.text(g, "Tip", rightX + 12, cy + 20 + items.length * 18 + 16, MasterMapTheme.GOLD);
-		MasterMapTheme.text(g, "Shift-click a marker to inspect", rightX + 16, cy + 20 + items.length * 18 + 34, MasterMapTheme.TEXT_MUTED);
-		MasterMapTheme.text(g, "the tile underneath.", rightX + 16, cy + 20 + items.length * 18 + 50, MasterMapTheme.TEXT_MUTED);
-		// resizer handle (no action bar while nothing is selected)
+		if (selType == 1)
+			drawTileInspector(g);
+		else
+			drawEmptyInspector(g);
 		g.chcolor(MasterMapTheme.WOOD_DARK);
 		g.frect(new Coord(rightX, bodyY), new Coord(RESIZER_W, bodyH));
 		g.chcolor();
+	}
+
+	private void drawEmptyInspector(GOut g) {
+		MasterMapTheme.well(g, rightX + 10, bodyY + 12, 34, 34);
+		MasterMapTheme.text(g, "No Selection", rightX + 52, bodyY + 12, MasterMapTheme.GOLD);
+		MasterMapTheme.text(g, "Parchment inspector", rightX + 52, bodyY + 30, MasterMapTheme.TEXT_MUTED);
+		MasterMapTheme.divider(g, rightX + 8, bodyY + INSP_HEADER_H, rightW - 16);
+		int cy = bodyY + INSP_HEADER_H + 10;
+		MasterMapTheme.text(g, "Click a tile on the map to inspect it.", rightX + 12, cy, MasterMapTheme.TEXT);
+		String[] items = {"Tile", "Mark", "Claim", "Road sign", "Segment"};
+		for (int i = 0; i < items.length; i++)
+			MasterMapTheme.text(g, "  -  " + items[i], rightX + 16, cy + 22 + i * 18, MasterMapTheme.TEXT_MUTED);
+		MasterMapTheme.divider(g, rightX + 8, cy + 22 + items.length * 18 + 8, rightW - 16);
+		MasterMapTheme.text(g, "Tip", rightX + 12, cy + 22 + items.length * 18 + 16, MasterMapTheme.GOLD);
+		MasterMapTheme.text(g, "Drag to pan, click to inspect the tile", rightX + 16, cy + 22 + items.length * 18 + 34, MasterMapTheme.TEXT_MUTED);
+		MasterMapTheme.text(g, "underneath the cursor.", rightX + 16, cy + 22 + items.length * 18 + 50, MasterMapTheme.TEXT_MUTED);
+	}
+
+	private void drawTileInspector(GOut g) {
+		// header
+		MasterMapTheme.well(g, rightX + 10, bodyY + 12, 34, 34);
+		g.chcolor(selHasTile ? MasterMapTheme.STATUS_OK : MasterMapTheme.STATUS_LOCAL);
+		g.frect(new Coord(rightX + 16, bodyY + 18), new Coord(22, 22));
+		g.chcolor();
+		MasterMapTheme.text(g, "Tile", rightX + 52, bodyY + 14, MasterMapTheme.GOLD);
+		MasterMapTheme.text(g, selFx + ", " + selFy, rightX + 52, bodyY + 32, MasterMapTheme.TEXT_MUTED);
+		MasterMapTheme.divider(g, rightX + 8, bodyY + INSP_HEADER_H, rightW - 16);
+		// metadata ledger (handoff §4.1: Label/Group/Tags/Layer/Location/Privacy/Source)
+		int x = rightX + 8, w = rightW - 16, y = bodyY + INSP_HEADER_H + 8;
+		String frame = selBrowse ? ("Session #" + browseSessionId) : (anchored() ? "Ferine" : "Local");
+		String source = selHasTile ? (selBrowse ? "Session observation" : "Committed global")
+		                           : (liveAvailable() ? "Live (uncommitted)" : "Not mapped");
+		String[][] kv = {
+			{"Label", "(tile)"},
+			{"Group", "-"},
+			{"Tags", selHasTile ? (selLayer == 99 ? "non-surface-unknown" : MapLayer.name(selLayer).toLowerCase()) : "-"},
+			{"Layer", MapLayer.name(selLayer)},
+			{"Frame", frame},
+			{"Location", selFx + ", " + selFy},
+			{"Source", source},
+		};
+		for (String[] row : kv) { ledgerRow(g, x, y, w, row[0], row[1]); y += ROW_H; }
+		MasterMapTheme.divider(g, x, y + 4, w);
+		y += 12;
+		// actions (handoff §4.2) — only the ones meaningful for a raw tile are live yet
+		int bw = (w - 8) / 2;
+		MasterMapTheme.wood(g, x, y, bw, CTRL_H, "Center", false);
+		inspHits.add(new int[] {2, x, y, bw, CTRL_H});
+		MasterMapTheme.wood(g, x + bw + 8, y, bw, CTRL_H, "Clear", false);
+		inspHits.add(new int[] {1, x + bw + 8, y, bw, CTRL_H});
+		y += CTRL_H + 8;
+		MasterMapTheme.wood(g, x, y, bw, CTRL_H, "Add Tag", false);
+		inspHits.add(new int[] {3, x, y, bw, CTRL_H});
+		MasterMapTheme.wood(g, x + bw + 8, y, bw, CTRL_H, "Pin Here", false);
+		inspHits.add(new int[] {4, x + bw + 8, y, bw, CTRL_H});
+		y += CTRL_H + 10;
+		MasterMapTheme.text(g, "Tag / pin editing writes to the local map", x + 2, y, MasterMapTheme.TEXT_MUTED);
+		MasterMapTheme.text(g, "DB (coming in the marks pass).", x + 2, y + 16, MasterMapTheme.TEXT_MUTED);
 	}
 
 	private void drawStatusBar(GOut g) {
@@ -898,7 +952,9 @@ public class MasterMapWindow extends Window {
 				if (hit(c, h[1], h[2], h[3], h[4])) { setActiveLayer(h[0]); return (true); }
 			for (long[] h : sessionRowHits)
 				if (hit(c, (int) h[1], (int) h[2], (int) h[3], (int) h[4])) { browseSession(h[0]); return (true); }
-			if (hit(c, mapX, bodyY, mapW, bodyH)) { panning = true; panLast = mc; ui.grabmouse(this); return (true); }
+			for (int[] h : inspHits)
+				if (hit(c, h[1], h[2], h[3], h[4])) { inspAction(h[0]); return (true); }
+			if (hit(c, mapX, bodyY, mapW, bodyH)) { panning = true; panDown = mc; panLast = mc; ui.grabmouse(this); return (true); }
 		}
 		return (super.mousedown(mc, button));
 	}
@@ -908,6 +964,28 @@ public class MasterMapWindow extends Window {
 		else if (s.equals("+")) zoom = clampZoom(zoom * 1.25);
 		else if (s.equals("Fit")) fitTiles();
 		else if (s.equals("Cur")) centerOnPlayer();
+	}
+
+	/** Select the tile under a map click (client coords) and populate the inspector. */
+	private void selectTile(Coord c) {
+		double tz = tileSize * zoom;
+		if (tz <= 0)
+			return;
+		double cxs = vx + vw / 2.0, cys = vy + vh / 2.0;
+		selFx = (int) Math.floor(viewCx + (c.x - cxs) / tz);
+		selFy = (int) Math.floor(viewCy + (c.y - cys) / tz);
+		selLayer = activeLayer;
+		selBrowse = browsing();
+		selHasTile = tileTex.containsKey(((long) selFx << 32) | (selFy & 0xFFFFFFFFL));
+		selType = 1;
+	}
+
+	private void inspAction(int code) {
+		switch (code) {
+			case 1: selType = 0; break;                                  // Clear
+			case 2: viewCx = selFx + 0.5; viewCy = selFy + 0.5; break;   // Center on selection
+			default: break;                                             // Add Tag / Pin Here — marks pass
+		}
 	}
 
 	private void setActiveLayer(int layer) {
@@ -944,7 +1022,13 @@ public class MasterMapWindow extends Window {
 	public boolean mouseup(Coord mc, int button) {
 		if (rsm) { rsm = false; ui.grabmouse(null); savePrefs(); return (true); }
 		if (dragResizer != 0) { dragResizer = 0; ui.grabmouse(null); savePrefs(); return (true); }
-		if (panning) { panning = false; ui.grabmouse(null); return (true); }
+		if (panning) {
+			panning = false; ui.grabmouse(null);
+			// a press that didn't really drag = a click: select the tile underneath
+			if (Math.abs(mc.x - panDown.x) + Math.abs(mc.y - panDown.y) < 5)
+				selectTile(xlate(mc, false));
+			return (true);
+		}
 		return (super.mouseup(mc, button));
 	}
 
