@@ -3,6 +3,7 @@ package haven;
 import haven.geoloc.BlueMaskPreprocessor;
 import haven.geoloc.Geoloc;
 import haven.geoloc.MapLayer;
+import haven.geoloc.MapProbeLog;
 import haven.geoloc.MapTileData;
 import haven.geoloc.MasterMap;
 import haven.geoloc.MasterMapStore;
@@ -63,7 +64,7 @@ public final class GeolocManager {
 	// on a split. Mutated only on the worker thread (except the render-side throttle below).
 	private volatile long currentSegmentId = -1;
 	private int segmentIndex = 0;                 // last used segment_index for this session
-	private int segmentLayer = MapLayer.SURFACE;  // current segment's player layer
+	private volatile int segmentLayer = MapLayer.SURFACE;  // current segment's player layer
 	private Coord lastPlayerTile;                 // last sampled player tile coord
 	private boolean pendingTeleport = false;      // set when a travel destination is chosen (Phase 11)
 	// Render-side throttle for observePlayer: skip enqueue while the sampled tile/layer is unchanged.
@@ -155,6 +156,13 @@ public final class GeolocManager {
 					int layerId = MapLayer.fromGridName(mnm);   // surface (mnm!=null) or cave-unknown
 					PermanentTerrainFingerprint fp = TileFingerprintService.fingerprintPermanent(snap);
 					MasterMapStore.SavedTile st = store.saveObservedTile(mapSessionId, currentSegmentId, layerId, mnm, sx, sy, snap, fp);
+					if (MapProbeLog.enabled()) {
+						MapProbeLog.log("B5-mnm", "mnm=" + mnm + " cg=(" + sx + "," + sy + ") session=" + mapSessionId +
+								" segment=" + currentSegmentId + " layer=" + layerId);
+						if (MapLayer.isCave(layerId))
+							MapProbeLog.log("B7-cave-commit-safety", "cave grid stored local-only (never committed): cg=(" +
+									sx + "," + sy + ") grid_name=" + mnm + " layer=" + layerId);
+					}
 					SessionAnchor a = anchor;   // single read; the worker is the only mutator
 					long v1h = 0;
 					int v1w = 0;
@@ -389,6 +397,9 @@ public final class GeolocManager {
 			lastPlayerTile = curTile;
 			segmentLayer = curLayer;
 		}
+		if (MapProbeLog.enabled() && MapLayer.isCave(curLayer))
+			MapProbeLog.log("B8-cave-level", "playerTile=(" + curTile.x + "," + curTile.y + ") layer=" + curLayer +
+					" segment=" + currentSegmentId + " (correlate with cave level 1-5 manually)");
 	}
 
 	/**
@@ -399,6 +410,8 @@ public final class GeolocManager {
 	 */
 	private void splitSegment(MasterMapStore store, String startReason, int newLayer) {
 		long old = currentSegmentId;
+		if (MapProbeLog.enabled())
+			MapProbeLog.log("segment-split", "reason=" + startReason + " oldSegment=" + old + " newLayer=" + newLayer);
 		if (old >= 0)
 			store.endSegment(old, startReason); // start/end reasons share values for teleport/layer/manual
 		anchor = null;
@@ -490,6 +503,11 @@ public final class GeolocManager {
 	/** The current position segment's id, or -1 if none has begun yet. */
 	public long currentSegmentId() {
 		return currentSegmentId;
+	}
+
+	/** The current segment's player layer ({@link MapLayer}). */
+	public int currentLayer() {
+		return segmentLayer;
 	}
 
 	/** True if the current segment has a confident anchor. */

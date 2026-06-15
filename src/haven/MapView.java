@@ -31,6 +31,7 @@ import static haven.MCache.tilesz;
 import haven.Fightview.Relation;
 import haven.MCache.Grid;
 import haven.MCache.Overlay;
+import haven.geoloc.MapProbeLog;
 import haven.Resource.Tile;
 import java.awt.Color;
 import java.lang.reflect.Constructor;
@@ -870,6 +871,29 @@ public class MapView extends Widget implements DTarget, Console.Directory {
 			plrad = 0;
 		} else if (msg == "polowner") {
 			String o = ((String) args[0]).intern();
+			if (MapProbeLog.enabled()) {
+				// B2 (report §21.1): owner string + cadence + player tile + segment/layer.
+				String pt = "?";
+				try {
+					Gob pl = (playergob >= 0) ? glob.oc.getgob(playergob) : null;
+					if (pl != null) {
+						Coord t = pl.getc().div(tilesz);
+						pt = "(" + t.x + "," + t.y + ")";
+					}
+				} catch (Throwable ignore) {
+				}
+				long seg = -1;
+				int layer = -1;
+				try {
+					if (ui != null && ui.sessionCtx != null) {
+						GeolocManager gm = ui.sessionCtx.geoloc();
+						seg = gm.currentSegmentId();
+						layer = gm.currentLayer();
+					}
+				} catch (Throwable ignore) {
+				}
+				MapProbeLog.log("B2-polowner", "owner='" + o + "' playerTile=" + pt + " segment=" + seg + " layer=" + layer);
+			}
 			if (o != polowner) {
 				if (o.length() == 0) {
 					if (this.polowner != null)
