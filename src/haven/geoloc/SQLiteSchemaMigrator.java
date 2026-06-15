@@ -32,11 +32,12 @@ import java.sql.Statement;
  *       {@code layer_id} (existing rows copied at {@code layer_id = 0}).</li>
  *   <li>v6 — layer-aware {@code tile_conflicts} (report §8.5; omitted from the §4 list).</li>
  *   <li>v7 — relabel layer 99 "Non-Surface Unknown" + add interior/cellar layers (probe handoff §2).</li>
+ *   <li>v8 — segment environment classification columns + segment_environment_observations (handoff §4).</li>
  * </ul>
  */
 final class SQLiteSchemaMigrator {
 	/** Highest schema version this build knows how to produce. */
-	static final int TARGET_VERSION = 7;
+	static final int TARGET_VERSION = 8;
 
 	private final Connection db;
 
@@ -56,6 +57,7 @@ final class SQLiteSchemaMigrator {
 		if (version < 5) step(5);
 		if (version < 6) step(6);
 		if (version < 7) step(7);
+		if (version < 8) step(8);
 		setMetadata("schema_version", String.valueOf(getUserVersion()));
 	}
 
@@ -71,6 +73,7 @@ final class SQLiteSchemaMigrator {
 				case 5: migrateToV5(); break;
 				case 6: migrateToV6(); break;
 				case 7: migrateToV7(); break;
+				case 8: migrateToV8(); break;
 				default: throw new SQLException("unknown migration target v" + target);
 			}
 			setUserVersion(target);
@@ -342,6 +345,19 @@ final class SQLiteSchemaMigrator {
 			"(81,'Interior Ground','interior',0,0)," +
 			"(82,'Interior Upper','interior',1,0)," +
 			"(83,'Cellar','cellar',-1,0)");
+	}
+
+	// ---- v8: segment environment classification ---------------------------------------
+
+	private void migrateToV8() throws SQLException {
+		addColumn("map_position_segments", "environment_kind", "TEXT");
+		addColumn("map_position_segments", "environment_confidence", "REAL NOT NULL DEFAULT 0.0");
+		addColumn("map_position_segments", "environment_source", "TEXT");
+		exec("CREATE TABLE IF NOT EXISTS segment_environment_observations (" +
+			"id INTEGER PRIMARY KEY AUTOINCREMENT, session_id INTEGER NOT NULL, segment_id INTEGER NOT NULL, " +
+			"observed_at INTEGER NOT NULL, evidence_type TEXT NOT NULL, evidence_value TEXT, resource_name TEXT, " +
+			"tile_sample_x INTEGER, tile_sample_y INTEGER, confidence REAL NOT NULL DEFAULT 0.0, notes TEXT)");
+		exec("CREATE INDEX IF NOT EXISTS idx_segenv_segment ON segment_environment_observations(segment_id)");
 	}
 
 	// ---- helpers ----------------------------------------------------------------------

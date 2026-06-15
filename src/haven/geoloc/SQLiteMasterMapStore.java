@@ -147,6 +147,46 @@ public final class SQLiteMasterMapStore implements MasterMapStore {
 	}
 
 	@Override
+	public synchronized void setSegmentEnvironment(long segmentId, String environmentKind, double confidence,
+	                                               String source, int layerId) {
+		try (PreparedStatement ps = conn.prepareStatement(
+				"UPDATE map_position_segments SET environment_kind=?, environment_confidence=?, " +
+				"environment_source=?, layer_id=? WHERE id=?")) {
+			ps.setString(1, environmentKind);
+			ps.setDouble(2, confidence);
+			ps.setString(3, source);
+			ps.setInt(4, layerId);
+			ps.setLong(5, segmentId);
+			ps.executeUpdate();
+		} catch (SQLException e) {
+			throw new RuntimeException("setSegmentEnvironment failed", e);
+		}
+	}
+
+	@Override
+	public synchronized void addEnvironmentObservation(long sessionId, long segmentId, String evidenceType,
+	                                                   String evidenceValue, String resourceName, Integer tileSampleX,
+	                                                   Integer tileSampleY, double confidence, String notes) {
+		try (PreparedStatement ps = conn.prepareStatement(
+				"INSERT INTO segment_environment_observations(session_id, segment_id, observed_at, evidence_type, " +
+				"evidence_value, resource_name, tile_sample_x, tile_sample_y, confidence, notes) VALUES(?,?,?,?,?,?,?,?,?,?)")) {
+			ps.setLong(1, sessionId);
+			ps.setLong(2, segmentId);
+			ps.setLong(3, now());
+			ps.setString(4, evidenceType);
+			ps.setString(5, evidenceValue);
+			ps.setString(6, resourceName);
+			setIntOrNull(ps, 7, tileSampleX);
+			setIntOrNull(ps, 8, tileSampleY);
+			ps.setDouble(9, confidence);
+			ps.setString(10, notes);
+			ps.executeUpdate();
+		} catch (SQLException e) {
+			throw new RuntimeException("addEnvironmentObservation failed", e);
+		}
+	}
+
+	@Override
 	public synchronized void setSegmentAnchor(long segmentId, String status, Integer offsetX, Integer offsetY,
 	                                          double confidence, String source) {
 		try (PreparedStatement ps = conn.prepareStatement(

@@ -43,6 +43,14 @@ public interface MasterMapStore extends AutoCloseable {
 	/** Correct a segment's layer (e.g. once the player's layer is known after a surface-default login). */
 	void setSegmentLayer(long segmentId, int layerId);
 
+	/** Record a segment's classified environment (kind/confidence/source) and resolved layer (handoff §4). */
+	void setSegmentEnvironment(long segmentId, String environmentKind, double confidence, String source, int layerId);
+
+	/** Append one environment-evidence row for a segment (handoff §4.4). */
+	void addEnvironmentObservation(long sessionId, long segmentId, String evidenceType, String evidenceValue,
+	                               String resourceName, Integer tileSampleX, Integer tileSampleY,
+	                               double confidence, String notes);
+
 	/**
 	 * Record a segment's anchor state. The session-grid&rarr;Ferine offset is stored as the
 	 * segment's {@code ferine_origin} (the Ferine coord of session-local origin (0,0)).

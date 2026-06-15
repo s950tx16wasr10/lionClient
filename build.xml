@@ -199,6 +199,7 @@
       <arg value="haven.UtilsHexTest" />
       <arg value="haven.SessionAnchorTest" />
       <arg value="haven.geoloc.MapLayerTest" />
+      <arg value="haven.geoloc.EnvironmentClassifierTest" />
       <arg value="haven.geoloc.SegmentDiscontinuityTest" />
       <arg value="haven.geoloc.MapSegmentStoreTest" />
       <arg value="haven.geoloc.AutoPoiCatalogTest" />
