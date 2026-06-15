@@ -91,6 +91,9 @@ public interface MasterMapStore extends AutoCloseable {
 	/** List local sessions newest-first (for browsing without a global anchor). */
 	List<SessionSummary> listSessions();
 
+	/** List recorded POIs newest-first with their effective group + tag slugs (Marks browser). */
+	List<PoiSummary> listPois();
+
 	/**
 	 * Load a session's locally observed tiles on a layer whose session-grid coords fall in the
 	 * inclusive range. The returned {@link MapTileImage} carries the session-grid coord (not Ferine).

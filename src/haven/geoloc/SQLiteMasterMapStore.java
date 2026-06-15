@@ -490,6 +490,36 @@ public final class SQLiteMasterMapStore implements MasterMapStore {
 	}
 
 	@Override
+	public synchronized List<PoiSummary> listPois() {
+		List<PoiSummary> out = new ArrayList<PoiSummary>();
+		try (PreparedStatement ps = conn.prepareStatement(
+				"SELECT p.id, p.display_name, p.resource_name, p.layer_id, p.ferine_x, p.ferine_y, " +
+				"COALESCE(ug.name, cg.name) AS gname, COALESCE(ug.slug, cg.slug) AS gslug, " +
+				"p.privacy_class, p.exportable, " +
+				"(SELECT group_concat(t.slug, ',') FROM poi_tags pt JOIN map_tags t ON t.id=pt.tag_id WHERE pt.poi_id=p.id) AS tags " +
+				"FROM pois p LEFT JOIN map_groups ug ON ug.id=p.user_group_id LEFT JOIN map_groups cg ON cg.id=p.catalog_group_id " +
+				"ORDER BY p.last_seen_at DESC")) {
+			try (ResultSet rs = ps.executeQuery()) {
+				while (rs.next()) {
+					int fx = rs.getInt(5); boolean fxNull = rs.wasNull();
+					int fy = rs.getInt(6); boolean fyNull = rs.wasNull();
+					String label = rs.getString(2);
+					if (label == null || label.isEmpty()) {
+						String res = rs.getString(3);
+						label = (res == null) ? "POI" : res.substring(res.lastIndexOf('/') + 1);
+					}
+					out.add(new PoiSummary(rs.getLong(1), label, rs.getString(3), rs.getInt(4),
+							fxNull ? null : Integer.valueOf(fx), fyNull ? null : Integer.valueOf(fy),
+							rs.getString(7), rs.getString(8), rs.getString(11), rs.getString(9), rs.getInt(10) != 0));
+				}
+			}
+		} catch (SQLException e) {
+			throw new RuntimeException("listPois failed", e);
+		}
+		return out;
+	}
+
+	@Override
 	public synchronized List<MapTileImage> loadSessionTilesInRange(long sessionId, int layerId, int minX, int minY, int maxX, int maxY) {
 		List<MapTileImage> out = new ArrayList<MapTileImage>();
 		// Newest observation wins per session-grid coord (a coord may be re-observed within a session).

@@ -92,6 +92,17 @@ public class MasterMapWindow extends Window {
 	private volatile boolean sessionsLoaded = false, sessionsRequested = false;
 	private long browseSessionId = -1;
 
+	// Marks mode (POI browser) — groups-tags handoff §11
+	private volatile List<haven.geoloc.PoiSummary> marks = new ArrayList<haven.geoloc.PoiSummary>();
+	private volatile boolean marksLoaded = false, marksRequested = false;
+	private final java.util.Set<String> groupFilter = new java.util.HashSet<String>();
+	private final java.util.Set<String> tagFilter = new java.util.HashSet<String>();
+	private haven.geoloc.PoiSummary selPoi;
+	private static final class FiltHit { final String kind, slug; final int x, y, w, h;
+		FiltHit(String k, String s, int x, int y, int w, int h) { kind = k; slug = s; this.x = x; this.y = y; this.w = w; this.h = h; } }
+	private final List<FiltHit> filtHits = new ArrayList<FiltHit>();
+	private final List<long[]> markRowHits = new ArrayList<long[]>(); // [poiId, x, y, w, h]
+
 	// selection (right-hand inspector)
 	private int selType = 0; // 0 = none, 1 = tile
 	private int selFx, selFy, selLayer;
@@ -297,13 +308,27 @@ public class MasterMapWindow extends Window {
 			for (int i = 0; i < LAYER_NAMES.length; i++)
 				r.add(new String[] {"LYR", LAYER_NAMES[i], String.valueOf(LAYER_IDS[i]), (LAYER_IDS[i] == activeLayer) ? String.valueOf(tileTex.size()) : ""});
 		} else if (mode == M_MARKS) {
-			r.add(new String[] {"SEARCH", "Search marks..."});
+			r.add(new String[] {"HINT", "Filter by Groups / Tags below"});
 			r.add(new String[] {"H", "Groups"});
-			for (String gname : DEFAULT_GROUPS) r.add(new String[] {"FILT", gname});
+			for (String gname : DEFAULT_GROUPS) r.add(new String[] {"FILT", gname, "G", slugOf(gname)});
 			r.add(new String[] {"H", "Tags"});
-			for (String t : MARK_TAGS) r.add(new String[] {"FILT", t});
+			for (String t : MARK_TAGS) r.add(new String[] {"FILT", t, "T", t});
 			r.add(new String[] {"H", "Results"});
-			r.add(new String[] {"NOTE", "No marks recorded yet."});
+			if (!marksLoaded) {
+				r.add(new String[] {"NOTE", "Loading marks..."});
+			} else {
+				int shown = 0;
+				for (haven.geoloc.PoiSummary p : marks) {
+					if (!markMatches(p))
+						continue;
+					String sub = (p.groupName != null ? p.groupName : "Ungrouped") + "  |  " + MapLayer.name(p.layerId)
+						+ (p.exportable ? "" : "  |  export off");
+					r.add(new String[] {"RES", p.label, sub, String.valueOf(p.id)});
+					shown++;
+				}
+				if (shown == 0)
+					r.add(new String[] {"NOTE", marks.isEmpty() ? "No marks recorded yet." : "No marks match the filters."});
+			}
 		} else if (mode == M_CLAIMS) {
 			r.add(new String[] {"H", "Relationship"});
 			for (String t : new String[] {"Own", "Foreign", "Unknown"}) r.add(new String[] {"FILT", t});
@@ -343,15 +368,21 @@ public class MasterMapWindow extends Window {
 		putInt("mastermap_mode", activeMode);
 		if (activeMode == M_SESSIONS)
 			requestSessionsOnce();
+		else if (activeMode == M_MARKS)
+			requestMarksOnce();
 	}
 
 	private void drawLeftSidebar(GOut g) {
 		if (activeMode == M_SESSIONS)
 			requestSessionsOnce();
+		else if (activeMode == M_MARKS)
+			requestMarksOnce();
 		MasterMapTheme.frame(g, leftX, bodyY, leftW, bodyH, MasterMapTheme.PANEL);
 		layerRowHits.clear();
 		modeHits.clear();
 		sessionRowHits.clear();
+		filtHits.clear();
+		markRowHits.clear();
 		if (!leftExpanded) {
 			MasterMapTheme.wood(g, leftX + 3, bodyY + 6, 22, 22, ">", false);
 			return;
@@ -392,10 +423,10 @@ public class MasterMapWindow extends Window {
 
 	private static int kindH(String kind) {
 		if (kind.equals("H")) return (24);
-		if (kind.equals("NOTE")) return (20);
+		if (kind.equals("NOTE") || kind.equals("HINT")) return (20);
 		if (kind.equals("SEARCH")) return (28);
 		if (kind.equals("FILT")) return (22);
-		if (kind.equals("SESS")) return (40);
+		if (kind.equals("SESS") || kind.equals("RES")) return (40);
 		return (ROW_H); // KV, LYR
 	}
 
@@ -438,12 +469,27 @@ public class MasterMapWindow extends Window {
 			ledgerRow(g, x + 6, y, w - 12, row[1], row[2]);
 		} else if (kind.equals("NOTE")) {
 			MasterMapTheme.text(g, row[1], x + 12, y + 3, MasterMapTheme.TEXT_MUTED);
+		} else if (kind.equals("HINT")) {
+			MasterMapTheme.text(g, row[1], x + 10, y + 3, MasterMapTheme.GOLD_DARK);
 		} else if (kind.equals("SEARCH")) {
 			MasterMapTheme.well(g, x + 8, y, w - 16, 24);
 			MasterMapTheme.text(g, row[1], x + 14, y + 5, MasterMapTheme.TEXT_MUTED);
 		} else if (kind.equals("FILT")) {
-			MasterMapTheme.text(g, "[ ]", x + 12, y + 3, MasterMapTheme.TEXT_MUTED);
-			MasterMapTheme.text(g, row[1], x + 38, y + 3, MasterMapTheme.TEXT);
+			boolean on = row.length >= 4 && (("G".equals(row[2]) && groupFilter.contains(row[3]))
+				|| ("T".equals(row[2]) && tagFilter.contains(row[3])));
+			MasterMapTheme.text(g, on ? "[x]" : "[ ]", x + 12, y + 3, on ? MasterMapTheme.GOLD : MasterMapTheme.TEXT_MUTED);
+			MasterMapTheme.text(g, row[1], x + 38, y + 3, on ? MasterMapTheme.GOLD_TEXT : MasterMapTheme.TEXT);
+			if (row.length >= 4)
+				filtHits.add(new FiltHit(row[2], row[3], x + 6, Math.max(y0, y), w - 12, rh));
+		} else if (kind.equals("RES")) {
+			long pid = Long.parseLong(row[3]);
+			boolean sel = (selType == 2 && selPoi != null && selPoi.id == pid);
+			g.chcolor(sel ? MasterMapTheme.PANEL_ROW : MasterMapTheme.PANEL_ROW2);
+			g.frect(new Coord(x + 6, y), new Coord(w - 12, rh - 2));
+			g.chcolor();
+			MasterMapTheme.text(g, row[1], x + 12, y + 4, sel ? MasterMapTheme.GOLD_TEXT : MasterMapTheme.TEXT);
+			MasterMapTheme.text(g, row[2], x + 12, y + 21, MasterMapTheme.TEXT_MUTED);
+			markRowHits.add(new long[] {pid, x + 6, Math.max(y0, y), w - 12, rh});
 		} else if (kind.equals("LYR")) {
 			int lid = Integer.parseInt(row[2]);
 			boolean shown = (lid == activeLayer);
@@ -658,6 +704,8 @@ public class MasterMapWindow extends Window {
 		MasterMapTheme.wood(g, rightX + rightW - 26, bodyY + 6, 20, 20, ">", false);
 		if (selType == 1)
 			drawTileInspector(g);
+		else if (selType == 2)
+			drawPoiInspector(g);
 		else
 			drawEmptyInspector(g);
 		g.chcolor(MasterMapTheme.WOOD_DARK);
@@ -723,6 +771,47 @@ public class MasterMapWindow extends Window {
 		MasterMapTheme.text(g, "DB (coming in the marks pass).", x + 2, y + 16, MasterMapTheme.TEXT_MUTED);
 	}
 
+	private void drawPoiInspector(GOut g) {
+		haven.geoloc.PoiSummary p = selPoi;
+		if (p == null) { selType = 0; drawEmptyInspector(g); return; }
+		MasterMapTheme.well(g, rightX + 10, bodyY + 12, 34, 34);
+		boolean priv = "private".equalsIgnoreCase(p.privacy);
+		g.chcolor(priv ? MasterMapTheme.STATUS_PRIVATE : MasterMapTheme.STATUS_OK);
+		g.frect(new Coord(rightX + 16, bodyY + 18), new Coord(22, 22));
+		g.chcolor();
+		MasterMapTheme.text(g, p.label, rightX + 52, bodyY + 14, MasterMapTheme.GOLD);
+		MasterMapTheme.text(g, p.groupName != null ? p.groupName : "Ungrouped", rightX + 52, bodyY + 32, MasterMapTheme.TEXT_MUTED);
+		MasterMapTheme.divider(g, rightX + 8, bodyY + INSP_HEADER_H, rightW - 16);
+		int x = rightX + 8, w = rightW - 16, y = bodyY + INSP_HEADER_H + 8;
+		String loc = (p.ferineX != null) ? (p.ferineX + ", " + p.ferineY) : "local-only";
+		String[][] kv = {
+			{"Label", p.label},
+			{"Group", p.groupName != null ? p.groupName : "-"},
+			{"Tags", p.tags.isEmpty() ? "-" : p.tags},
+			{"Layer", MapLayer.name(p.layerId)},
+			{"Location", loc},
+			{"Privacy", p.privacy != null ? p.privacy : "-"},
+			{"Export", p.exportable ? "On" : "Off"},
+			{"Source", p.resource != null ? p.resource : "-"},
+		};
+		for (String[] row : kv) { ledgerRow(g, x, y, w, row[0], row[1]); y += ROW_H; }
+		MasterMapTheme.divider(g, x, y + 4, w);
+		y += 12;
+		int bw = (w - 8) / 2;
+		MasterMapTheme.wood(g, x, y, bw, CTRL_H, "Center", false);
+		inspHits.add(new int[] {5, x, y, bw, CTRL_H});
+		MasterMapTheme.wood(g, x + bw + 8, y, bw, CTRL_H, "Clear", false);
+		inspHits.add(new int[] {1, x + bw + 8, y, bw, CTRL_H});
+		y += CTRL_H + 8;
+		MasterMapTheme.wood(g, x, y, bw, CTRL_H, "Add Tag", false);
+		inspHits.add(new int[] {3, x, y, bw, CTRL_H});
+		MasterMapTheme.wood(g, x + bw + 8, y, bw, CTRL_H, "Change Group", false);
+		inspHits.add(new int[] {6, x + bw + 8, y, bw, CTRL_H});
+		y += CTRL_H + 10;
+		MasterMapTheme.text(g, "Tag / group editing writes to the local", x + 2, y, MasterMapTheme.TEXT_MUTED);
+		MasterMapTheme.text(g, "map DB (next pass).", x + 2, y + 16, MasterMapTheme.TEXT_MUTED);
+	}
+
 	private void drawStatusBar(GOut g) {
 		MasterMapTheme.frame(g, stX, stY, stW, STATUS_H, MasterMapTheme.PANEL);
 		int leftZ = (int) (stW * 0.45);
@@ -775,6 +864,65 @@ public class MasterMapWindow extends Window {
 	private void browseSession(long sid) {
 		browseSessionId = (sid == browseSessionId) ? -1 : sid; // toggle: click selected row to go back to live
 		viewInit = false; // tilesKey is now stale -> requestTilesIfStale() reloads next frame
+	}
+
+	// ---- marks (POI browser) ----------------------------------------------------------
+
+	private static String slugOf(String name) {
+		return name.toLowerCase().replace(' ', '-');
+	}
+
+	private boolean markMatches(haven.geoloc.PoiSummary p) {
+		if (!groupFilter.isEmpty() && (p.groupSlug == null || !groupFilter.contains(p.groupSlug)))
+			return (false);
+		if (!tagFilter.isEmpty()) {
+			boolean any = false;
+			for (String t : p.tags.split(","))
+				if (tagFilter.contains(t)) { any = true; break; }
+			if (!any)
+				return (false);
+		}
+		return (true);
+	}
+
+	private void requestMarksOnce() {
+		if (marksRequested)
+			return;
+		try {
+			if (!MasterMap.instance().available())
+				return;
+			marksRequested = true;
+			MasterMap.instance().submit(new Runnable() {
+				public void run() {
+					try {
+						MasterMapStore store = MasterMap.instance().store();
+						if (store == null)
+							return;
+						marks = store.listPois(); // atomic publish (volatile)
+						marksLoaded = true;
+					} catch (Throwable t) {
+					}
+				}
+			});
+		} catch (Throwable t) {
+		}
+	}
+
+	private void toggleFilter(String kind, String slug) {
+		java.util.Set<String> set = "G".equals(kind) ? groupFilter : tagFilter;
+		if (!set.remove(slug))
+			set.add(slug);
+	}
+
+	private void selectPoi(long id) {
+		for (haven.geoloc.PoiSummary p : marks) {
+			if (p.id == id) {
+				selPoi = p;
+				selType = 2;
+				if (p.ferineX != null && anchored() && !browsing()) { viewCx = p.ferineX + 0.5; viewCy = p.ferineY + 0.5; }
+				return;
+			}
+		}
 	}
 
 	// ---- map tiles --------------------------------------------------------------------
@@ -952,6 +1100,10 @@ public class MasterMapWindow extends Window {
 				if (hit(c, h[1], h[2], h[3], h[4])) { setActiveLayer(h[0]); return (true); }
 			for (long[] h : sessionRowHits)
 				if (hit(c, (int) h[1], (int) h[2], (int) h[3], (int) h[4])) { browseSession(h[0]); return (true); }
+			for (FiltHit h : filtHits)
+				if (hit(c, h.x, h.y, h.w, h.h)) { toggleFilter(h.kind, h.slug); return (true); }
+			for (long[] h : markRowHits)
+				if (hit(c, (int) h[1], (int) h[2], (int) h[3], (int) h[4])) { selectPoi(h[0]); return (true); }
 			for (int[] h : inspHits)
 				if (hit(c, h[1], h[2], h[3], h[4])) { inspAction(h[0]); return (true); }
 			if (hit(c, mapX, bodyY, mapW, bodyH)) { panning = true; panDown = mc; panLast = mc; ui.grabmouse(this); return (true); }
@@ -982,9 +1134,12 @@ public class MasterMapWindow extends Window {
 
 	private void inspAction(int code) {
 		switch (code) {
-			case 1: selType = 0; break;                                  // Clear
-			case 2: viewCx = selFx + 0.5; viewCy = selFy + 0.5; break;   // Center on selection
-			default: break;                                             // Add Tag / Pin Here — marks pass
+			case 1: selType = 0; selPoi = null; break;                  // Clear
+			case 2: viewCx = selFx + 0.5; viewCy = selFy + 0.5; break;  // Center on selected tile
+			case 5:                                                     // Center on selected POI
+				if (selPoi != null && selPoi.ferineX != null) { viewCx = selPoi.ferineX + 0.5; viewCy = selPoi.ferineY + 0.5; }
+				break;
+			default: break; // 3 Add Tag / 4 Pin Here / 6 Change Group — write path lands in a later pass
 		}
 	}
 
