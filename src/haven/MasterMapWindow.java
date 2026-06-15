@@ -38,20 +38,22 @@ public class MasterMapWindow extends Window {
 	static final int LEFT_MIN_W = 250, LEFT_MAX_W = 400, RIGHT_MIN_W = 300, RIGHT_MAX_W = 460, MAP_MIN_W = 320;
 	static final int LEFT_COLLAPSED = 28, RIGHT_COLLAPSED = 28;
 	static final int WIN_MIN_W = 1100, WIN_MIN_H = 650, WIN_DEF_W = 1500, WIN_DEF_H = 1010;
-	static final int RESIZER_W = 5, CTRL_H = 28, ROW_H = 24, SEC_H = 26;
+	static final int RESIZER_W = 5, CTRL_H = 28, ROW_H = 24;
 	static final int INSP_HEADER_H = 60;
 
-	private static final String[] SECTIONS = {
-		"Current Place", "Current Segment", "Layers", "Map Marks", "Claims", "Travel", "Sessions", "Conflicts"
-	};
+	// v3 §2.1 mode rail — Overview stays clean; Marks/Claims/Travel carry the retrieval layer.
+	private static final String[] MODES = {"Overview", "Layers", "Marks", "Claims", "Travel", "Sessions", "Conflicts"};
+	static final int M_OVERVIEW = 0, M_LAYERS = 1, M_MARKS = 2, M_CLAIMS = 3, M_TRAVEL = 4, M_SESSIONS = 5, M_CONFLICTS = 6;
 	private static final String[] LAYER_NAMES = {"Surface", "Cave I", "Cave II", "Cave III", "Cave IV", "Cave V", "Interior", "Non-Surface Unknown"};
 	private static final int[] LAYER_IDS = {0, 1, 2, 3, 4, 5, 81, 99};
+	private static final String[] DEFAULT_GROUPS = {"Mines", "Caves", "Travel", "Claims", "Resources", "Private", "User Pins"};
+	private static final String[] MARK_TAGS = {"private", "export-off", "unresolved", "needs-review", "cave", "surface"};
 	private static final Color GRID = new Color(0xC1, 0x9A, 0x3E, 26);
 
 	// persisted UI state
 	private int savedLeftW, savedRightW;
 	private boolean leftExpanded = true, rightExpanded = true;
-	private final boolean[] sectionOpen = new boolean[SECTIONS.length];
+	private int activeMode = M_OVERVIEW;
 
 	// layout (client space)
 	private Coord cont;
@@ -59,7 +61,8 @@ public class MasterMapWindow extends Window {
 	private int bodyY, bodyH, leftX, leftW, rightX, rightW, mapX, mapW;
 	private int tbX, tbY, tbW, stX, stY, stW;
 	private final List<int[]> layerRowHits = new ArrayList<int[]>();    // [layerId, x, y, w, h]
-	private final List<int[]> sectionHits = new ArrayList<int[]>();     // [sectionIdx, x, y, w, h]
+	private final List<int[]> modeHits = new ArrayList<int[]>();        // [modeIdx, x, y, w, h]
+	private final List<long[]> sessionRowHits = new ArrayList<long[]>(); // [sessionId, x, y, w, h]
 
 	// map view
 	private int activeLayer = MapLayer.SURFACE;
@@ -78,6 +81,15 @@ public class MasterMapWindow extends Window {
 	// GL scissor — frect/line never clip, and image() only clips to the GOut's own sz).
 	private int vx, vy, vw, vh;
 
+	// session browsing (Sessions mode) — loaded off the worker thread
+	static final class SessionRow {
+		final long id; final String title, sub; final int tiles;
+		SessionRow(long id, String title, String sub, int tiles) { this.id = id; this.title = title; this.sub = sub; this.tiles = tiles; }
+	}
+	private final List<SessionRow> sessions = new ArrayList<SessionRow>();
+	private volatile boolean sessionsLoaded = false, sessionsRequested = false;
+	private long browseSessionId = -1;
+
 	// interaction
 	private boolean rsm = false, panning = false;
 	private Coord rzoff = Coord.z, panLast = Coord.z;
@@ -90,8 +102,7 @@ public class MasterMapWindow extends Window {
 		savedRightW = prefInt("mastermap_right_width", RIGHT_W);
 		leftExpanded = prefBool("mastermap_left_expanded", true);
 		rightExpanded = prefBool("mastermap_right_expanded", true);
-		for (int i = 0; i < sectionOpen.length; i++)
-			sectionOpen[i] = prefBool("mastermap_sec_" + i, i < 3); // first three open by default
+		activeMode = clamp(prefInt("mastermap_mode", M_OVERVIEW), 0, MODES.length - 1);
 		Coord scr = MainFrame.getInnerSize();
 		int dw = (scr != null) ? Math.min(WIN_DEF_W, scr.x - 40) : WIN_DEF_W;
 		int dh = (scr != null) ? Math.min(WIN_DEF_H, scr.y - 60) : WIN_DEF_H;
@@ -221,8 +232,8 @@ public class MasterMapWindow extends Window {
 		MasterMapTheme.frame(g, tbX, tbY, tbW, TOOLBAR_H, MasterMapTheme.PANEL);
 		int y = tbY + (TOOLBAR_H - CTRL_H) / 2;
 		int x = tbX + 8;
-		MasterMapTheme.text(g, "Mode", x, y + 8, MasterMapTheme.TEXT_MUTED); x += 44;
-		dropdown(g, x, y, 125, "Global"); x += 125 + 10;
+		MasterMapTheme.text(g, "Scope", x, y + 8, MasterMapTheme.TEXT_MUTED); x += 48;
+		dropdown(g, x, y, 120, anchored() ? "Global" : "Local"); x += 120 + 10;
 		MasterMapTheme.text(g, "Layer", x, y + 8, MasterMapTheme.TEXT_MUTED); x += 44;
 		dropdown(g, x, y, 145, MapLayer.name(activeLayer)); x += 145 + 10;
 		MasterMapTheme.seal(g, x, y, 170, CTRL_H, anchorLabel(), anchorColor()); x += 170 + 10;
@@ -248,124 +259,203 @@ public class MasterMapWindow extends Window {
 		MasterMapTheme.rtext(g, "v", x + w - 8, y + CTRL_H / 2, MasterMapTheme.GOLD);
 	}
 
+	/** Build the kind-tagged row list for a mode (H/KV/NOTE/SEARCH/FILT/LYR/SESS). */
+	private List<String[]> modeRows(int mode) {
+		List<String[]> r = new ArrayList<String[]>();
+		GeolocManager geo = geoloc();
+		if (mode == M_OVERVIEW) {
+			Coord pf = playerFerineGrid();
+			String chr = "";
+			try { chr = (ui != null && ui.sess != null) ? ui.sess.charname : ""; } catch (Throwable t) { }
+			r.add(new String[] {"H", "Current Place"});
+			r.add(new String[] {"KV", "Anchor", anchored() ? "geoloc.dat" : "Local-only"});
+			r.add(new String[] {"KV", "Layer", (geo != null) ? MapLayer.name(geo.currentLayer()) : MapLayer.name(activeLayer)});
+			r.add(new String[] {"KV", "Ferine", pf == null ? "" : (pf.x + ", " + pf.y)});
+			r.add(new String[] {"KV", "Committed tiles", String.valueOf(tileTex.size())});
+			r.add(new String[] {"H", "Current Segment"});
+			r.add(new String[] {"KV", "Character", chr});
+			r.add(new String[] {"KV", "Session", (geo != null && geo.currentMapSessionId() >= 0) ? String.valueOf(geo.currentMapSessionId()) : ""});
+			r.add(new String[] {"KV", "Segment", (geo != null && geo.currentSegmentIndex() > 0) ? String.valueOf(geo.currentSegmentIndex()) : ""});
+			r.add(new String[] {"KV", "Scope", anchored() ? "Global" : "Local-only"});
+			r.add(new String[] {"H", "Quick Counts"});
+			r.add(new String[] {"KV", "Live grids", String.valueOf(liveDrawn)});
+			r.add(new String[] {"KV", "Sessions", sessionsLoaded ? String.valueOf(sessions.size()) : "-"});
+			r.add(new String[] {"H", "Warnings"});
+			if (!anchored()) r.add(new String[] {"NOTE", "Local-only: not anchored yet."});
+			if (geo != null && geo.currentLayer() == 99) r.add(new String[] {"NOTE", "Non-Surface Unknown (never committed)."});
+			if (anchored() && (geo == null || geo.currentLayer() != 99)) r.add(new String[] {"NOTE", "No warnings."});
+		} else if (mode == M_LAYERS) {
+			r.add(new String[] {"H", "Layers"});
+			for (int i = 0; i < LAYER_NAMES.length; i++)
+				r.add(new String[] {"LYR", LAYER_NAMES[i], String.valueOf(LAYER_IDS[i]), (LAYER_IDS[i] == activeLayer) ? String.valueOf(tileTex.size()) : ""});
+		} else if (mode == M_MARKS) {
+			r.add(new String[] {"SEARCH", "Search marks..."});
+			r.add(new String[] {"H", "Groups"});
+			for (String gname : DEFAULT_GROUPS) r.add(new String[] {"FILT", gname});
+			r.add(new String[] {"H", "Tags"});
+			for (String t : MARK_TAGS) r.add(new String[] {"FILT", t});
+			r.add(new String[] {"H", "Results"});
+			r.add(new String[] {"NOTE", "No marks recorded yet."});
+		} else if (mode == M_CLAIMS) {
+			r.add(new String[] {"H", "Relationship"});
+			for (String t : new String[] {"Own", "Foreign", "Unknown"}) r.add(new String[] {"FILT", t});
+			r.add(new String[] {"H", "Type"});
+			for (String t : new String[] {"Personal", "Village", "Unknown"}) r.add(new String[] {"FILT", t});
+			r.add(new String[] {"H", "Results"});
+			r.add(new String[] {"NOTE", "No claims recorded yet."});
+		} else if (mode == M_TRAVEL) {
+			r.add(new String[] {"H", "Node type"});
+			for (String t : new String[] {"Crossroads", "Roadsign", "Milestone"}) r.add(new String[] {"FILT", t});
+			r.add(new String[] {"H", "Edge state"});
+			for (String t : new String[] {"Resolved", "Label-only", "Unresolved"}) r.add(new String[] {"FILT", t});
+			r.add(new String[] {"H", "Results"});
+			r.add(new String[] {"NOTE", "No travel nodes recorded yet."});
+		} else if (mode == M_SESSIONS) {
+			r.add(new String[] {"H", "Local Sessions"});
+			if (!sessionsLoaded) {
+				r.add(new String[] {"NOTE", "Loading sessions..."});
+			} else if (sessions.isEmpty()) {
+				r.add(new String[] {"NOTE", "No local sessions recorded."});
+			} else {
+				for (SessionRow s : sessions)
+					r.add(new String[] {"SESS", s.title, s.sub, String.valueOf(s.id)});
+			}
+		} else if (mode == M_CONFLICTS) {
+			r.add(new String[] {"H", "Tile Conflicts"});
+			r.add(new String[] {"NOTE", "No conflicts recorded yet."});
+		}
+		return (r);
+	}
+
+	private void setMode(int m) {
+		if (m == activeMode)
+			return;
+		activeMode = clamp(m, 0, MODES.length - 1);
+		sidebarScroll = 0;
+		putInt("mastermap_mode", activeMode);
+		if (activeMode == M_SESSIONS)
+			requestSessionsOnce();
+	}
+
 	private void drawLeftSidebar(GOut g) {
+		if (activeMode == M_SESSIONS)
+			requestSessionsOnce();
 		MasterMapTheme.frame(g, leftX, bodyY, leftW, bodyH, MasterMapTheme.PANEL);
 		layerRowHits.clear();
-		sectionHits.clear();
+		modeHits.clear();
+		sessionRowHits.clear();
 		if (!leftExpanded) {
-			// collapsed: a slim vellum spine with an expand handle
 			MasterMapTheme.wood(g, leftX + 3, bodyY + 6, 22, 22, ">", false);
 			return;
 		}
-		// header
-		MasterMapTheme.text(g, "Cartographer's Index", leftX + 10, bodyY + 9, MasterMapTheme.GOLD);
+		// header: active mode title + collapse handle
+		MasterMapTheme.text(g, MODES[activeMode], leftX + 10, bodyY + 9, MasterMapTheme.GOLD);
 		MasterMapTheme.wood(g, leftX + leftW - 26, bodyY + 6, 20, 20, "<", false);
 		MasterMapTheme.divider(g, leftX + 8, bodyY + 30, leftW - 16);
-		// filter
-		int fy = bodyY + 36;
-		MasterMapTheme.well(g, leftX + 8, fy, leftW - 16, 22);
-		MasterMapTheme.text(g, "Filter marks, claims, roads...", leftX + 14, fy + 5, MasterMapTheme.TEXT_MUTED);
-		// scroll body: collapsible sections (logical clip + clamp)
-		int bx = leftX, by = fy + 28, bw = leftW;
-		int bh = bodyY + bodyH - by - 6;
-		int total = contentHeight();
-		lastMaxScroll = Math.max(0, total - bh);
-		sidebarScroll = clamp(sidebarScroll, 0, lastMaxScroll);
-		int y = by - sidebarScroll;
-		for (int s = 0; s < SECTIONS.length; s++) {
-			// section header (gold text + divider, not a box)
-			if (y + SEC_H > by && y < by + bh) {
-				MasterMapTheme.text(g, sectionOpen[s] ? "v" : ">", bx + 10, y + 7, MasterMapTheme.GOLD);
-				MasterMapTheme.text(g, SECTIONS[s], bx + 26, y + 7, MasterMapTheme.GOLD);
-				MasterMapTheme.divider(g, bx + 10, y + SEC_H - 2, bw - 20);
-			}
-			sectionHits.add(new int[] {s, bx, Math.max(by, y), bw, SEC_H});
-			y += SEC_H;
-			if (sectionOpen[s]) {
-				List<String[]> rows = sectionRows(s);
-				boolean isLayers = SECTIONS[s].equals("Layers");
-				if (rows.isEmpty() && y + ROW_H > by && y < by + bh)
-					MasterMapTheme.text(g, "  No records yet.", bx + 12, y + 6, MasterMapTheme.TEXT_MUTED);
-				for (int r = 0; r < rows.size(); r++) {
-					if (y + ROW_H > by && y < by + bh) {
-						g.chcolor((r % 2 == 0) ? MasterMapTheme.PANEL_ROW : MasterMapTheme.PANEL_ROW2);
-						g.frect(new Coord(bx + 6, y), new Coord(bw - 12, ROW_H - 1));
-						g.chcolor();
-						String[] row = rows.get(r);
-						if (isLayers) {
-							int lid = LAYER_IDS[r];
-							boolean shown = (lid == activeLayer);
-							MasterMapTheme.text(g, shown ? "[x]" : "[ ]", bx + 12, y + 6, shown ? MasterMapTheme.GOLD : MasterMapTheme.TEXT_MUTED);
-							Color nameCol = (lid == 99) ? MasterMapTheme.STATUS_LOCAL : MasterMapTheme.TEXT;
-							MasterMapTheme.text(g, row[0], bx + 36, y + 6, nameCol);
-							MasterMapTheme.rtext(g, row[1], bx + bw - 12, y + ROW_H / 2, MasterMapTheme.TEXT_MUTED);
-							layerRowHits.add(new int[] {lid, bx + 6, y, bw - 12, ROW_H});
-						} else {
-							ledgerRow(g, bx + 6, y, bw - 12, row[0], row[1]);
-						}
-					}
-					y += ROW_H;
-				}
-			}
-			y += 4;
+		// mode rail (vertical list — no abbreviations, no busy all-sections sidebar)
+		int ry = bodyY + 36;
+		for (int i = 0; i < MODES.length; i++) {
+			boolean active = (i == activeMode);
+			int rh = 24;
+			if (active)
+				MasterMapTheme.wood(g, leftX + 8, ry, leftW - 16, rh, "", false);
+			MasterMapTheme.text(g, MODES[i], leftX + 18, ry + 5, active ? MasterMapTheme.GOLD_TEXT : MasterMapTheme.TEXT);
+			String badge = modeBadge(i);
+			if (badge != null)
+				MasterMapTheme.rtext(g, badge, leftX + leftW - 18, ry + rh / 2, active ? MasterMapTheme.GOLD_TEXT : MasterMapTheme.TEXT_MUTED);
+			modeHits.add(new int[] {i, leftX + 8, ry, leftW - 16, rh});
+			ry += rh + 2;
 		}
-		if (lastMaxScroll > 0) {
-			int thumbH = Math.max(24, (int) ((long) bh * bh / total));
-			int thumbY = by + (int) ((long) (bh - thumbH) * sidebarScroll / lastMaxScroll);
-			g.chcolor(MasterMapTheme.PANEL_DARK);
-			g.frect(new Coord(leftX + leftW - 5, by), new Coord(3, bh));
-			g.chcolor(MasterMapTheme.GOLD_DARK);
-			g.frect(new Coord(leftX + leftW - 5, thumbY), new Coord(3, thumbH));
-			g.chcolor();
-		}
+		MasterMapTheme.divider(g, leftX + 8, ry + 3, leftW - 16);
+		// active-mode content (scrollable, logical clip + clamp)
+		drawModeContent(g, leftX, ry + 10, leftW, bodyY + bodyH - (ry + 10) - 6);
 		g.chcolor(MasterMapTheme.WOOD_DARK);
 		g.frect(new Coord(leftX + leftW - RESIZER_W, bodyY), new Coord(RESIZER_W, bodyH));
 		g.chcolor();
 	}
 
-	private int contentHeight() {
-		int h = 0;
-		for (int s = 0; s < SECTIONS.length; s++) {
-			h += SEC_H;
-			if (sectionOpen[s]) {
-				int n = sectionRows(s).size();
-				h += (n == 0 ? ROW_H : n * ROW_H);
-			}
-			h += 4;
-		}
-		return h;
+	private String modeBadge(int mode) {
+		if (mode == M_LAYERS && !tileTex.isEmpty())
+			return (String.valueOf(tileTex.size()));
+		if (mode == M_SESSIONS && sessionsLoaded && !sessions.isEmpty())
+			return (String.valueOf(sessions.size()));
+		return (null);
 	}
 
-	private List<String[]> sectionRows(int section) {
-		List<String[]> rows = new ArrayList<String[]>();
-		String s = SECTIONS[section];
-		GeolocManager geo = geoloc();
-		if (s.equals("Current Place")) {
-			Coord pf = playerFerineGrid();
-			rows.add(new String[] {"Mode", "Global"});
-			rows.add(new String[] {"Anchor", anchored() ? "geoloc.dat" : "Local-only"});
-			rows.add(new String[] {"Layer", (geo != null) ? MapLayer.name(geo.currentLayer()) : MapLayer.name(activeLayer)});
-			rows.add(new String[] {"Ferine", pf == null ? "" : (pf.x + ", " + pf.y)});
-			rows.add(new String[] {"Committed tiles", String.valueOf(tileTex.size())});
-			rows.add(new String[] {"Auto-POIs", ""});
-			rows.add(new String[] {"Claims", ""});
-			rows.add(new String[] {"Travel nodes", ""});
-		} else if (s.equals("Current Segment")) {
-			String chr = "";
-			try { chr = (ui != null && ui.sess != null) ? ui.sess.charname : ""; } catch (Throwable t) { }
-			rows.add(new String[] {"Character", chr});
-			rows.add(new String[] {"Session", (geo != null && geo.currentMapSessionId() >= 0) ? String.valueOf(geo.currentMapSessionId()) : ""});
-			rows.add(new String[] {"Segment", (geo != null && geo.currentSegmentIndex() > 0) ? String.valueOf(geo.currentSegmentIndex()) : ""});
-			rows.add(new String[] {"Scope", anchored() ? "Global" : "Local-only"});
-		} else if (s.equals("Layers")) {
-			for (int i = 0; i < LAYER_NAMES.length; i++)
-				rows.add(new String[] {LAYER_NAMES[i], (LAYER_IDS[i] == activeLayer) ? String.valueOf(layerTileCount()) : ""});
-		}
-		return rows;
+	private static int kindH(String kind) {
+		if (kind.equals("H")) return (24);
+		if (kind.equals("NOTE")) return (20);
+		if (kind.equals("SEARCH")) return (28);
+		if (kind.equals("FILT")) return (22);
+		if (kind.equals("SESS")) return (40);
+		return (ROW_H); // KV, LYR
 	}
 
-	private int layerTileCount() {
-		return tileTex.size();
+	private int modeContentHeight(int mode) {
+		int h = 8;
+		for (String[] row : modeRows(mode))
+			h += kindH(row[0]);
+		return (h);
+	}
+
+	private void drawModeContent(GOut g, int x, int y0, int w, int h) {
+		List<String[]> rows = modeRows(activeMode);
+		int total = modeContentHeight(activeMode);
+		lastMaxScroll = Math.max(0, total - h);
+		sidebarScroll = clamp(sidebarScroll, 0, lastMaxScroll);
+		int y = y0 - sidebarScroll;
+		for (String[] row : rows) {
+			String kind = row[0];
+			int rh = kindH(kind);
+			if (y + rh > y0 && y < y0 + h)
+				drawModeRow(g, kind, row, x, y, w, rh, y0, h);
+			y += rh;
+		}
+		if (lastMaxScroll > 0) {
+			int thumbH = Math.max(24, (int) ((long) h * h / total));
+			int thumbY = y0 + (int) ((long) (h - thumbH) * sidebarScroll / lastMaxScroll);
+			g.chcolor(MasterMapTheme.PANEL_DARK);
+			g.frect(new Coord(leftX + leftW - 5, y0), new Coord(3, h));
+			g.chcolor(MasterMapTheme.GOLD_DARK);
+			g.frect(new Coord(leftX + leftW - 5, thumbY), new Coord(3, thumbH));
+			g.chcolor();
+		}
+	}
+
+	private void drawModeRow(GOut g, String kind, String[] row, int x, int y, int w, int rh, int y0, int h) {
+		if (kind.equals("H")) {
+			MasterMapTheme.text(g, row[1], x + 10, y + 5, MasterMapTheme.GOLD);
+			MasterMapTheme.divider(g, x + 10, y + rh - 3, w - 20);
+		} else if (kind.equals("KV")) {
+			ledgerRow(g, x + 6, y, w - 12, row[1], row[2]);
+		} else if (kind.equals("NOTE")) {
+			MasterMapTheme.text(g, row[1], x + 12, y + 3, MasterMapTheme.TEXT_MUTED);
+		} else if (kind.equals("SEARCH")) {
+			MasterMapTheme.well(g, x + 8, y, w - 16, 24);
+			MasterMapTheme.text(g, row[1], x + 14, y + 5, MasterMapTheme.TEXT_MUTED);
+		} else if (kind.equals("FILT")) {
+			MasterMapTheme.text(g, "[ ]", x + 12, y + 3, MasterMapTheme.TEXT_MUTED);
+			MasterMapTheme.text(g, row[1], x + 38, y + 3, MasterMapTheme.TEXT);
+		} else if (kind.equals("LYR")) {
+			int lid = Integer.parseInt(row[2]);
+			boolean shown = (lid == activeLayer);
+			g.chcolor(shown ? MasterMapTheme.PANEL_ROW : MasterMapTheme.PANEL_ROW2);
+			g.frect(new Coord(x + 6, y), new Coord(w - 12, rh - 1));
+			g.chcolor();
+			MasterMapTheme.text(g, shown ? "[x]" : "[ ]", x + 12, y + 6, shown ? MasterMapTheme.GOLD : MasterMapTheme.TEXT_MUTED);
+			MasterMapTheme.text(g, row[1], x + 38, y + 6, (lid == 99) ? MasterMapTheme.STATUS_LOCAL : MasterMapTheme.TEXT);
+			MasterMapTheme.rtext(g, row[3], x + w - 12, y + rh / 2, MasterMapTheme.TEXT_MUTED);
+			layerRowHits.add(new int[] {lid, x + 6, Math.max(y0, y), w - 12, rh});
+		} else if (kind.equals("SESS")) {
+			long sid = Long.parseLong(row[3]);
+			boolean sel = (sid == browseSessionId);
+			g.chcolor(sel ? MasterMapTheme.PANEL_ROW : MasterMapTheme.PANEL_ROW2);
+			g.frect(new Coord(x + 6, y), new Coord(w - 12, rh - 2));
+			g.chcolor();
+			MasterMapTheme.text(g, row[1], x + 12, y + 4, sel ? MasterMapTheme.GOLD_TEXT : MasterMapTheme.TEXT);
+			MasterMapTheme.text(g, row[2], x + 12, y + 21, MasterMapTheme.TEXT_MUTED);
+			sessionRowHits.add(new long[] {sid, x + 6, Math.max(y0, y), w - 12, rh});
+		}
 	}
 
 	// ---- canvas -----------------------------------------------------------------------
@@ -580,6 +670,20 @@ public class MasterMapWindow extends Window {
 		g.chcolor();
 	}
 
+	// ---- sessions (local browsing) ----------------------------------------------------
+
+	private void requestSessionsOnce() {
+		if (sessionsRequested)
+			return;
+		sessionsRequested = true;
+		// Real load (off the worker thread) is wired in the Sessions-browsing pass.
+		sessionsLoaded = true;
+	}
+
+	private void browseSession(long sid) {
+		browseSessionId = (sid == browseSessionId) ? -1 : sid;
+	}
+
 	// ---- map tiles --------------------------------------------------------------------
 
 	private void requestTilesOnce() {
@@ -733,10 +837,12 @@ public class MasterMapWindow extends Window {
 				if (hit(c, mxx, bodyY + 10, 28, 26)) { mapButton(s); return (true); }
 				mxx += 28 + 4;
 			}
+			for (int[] h : modeHits)
+				if (hit(c, h[1], h[2], h[3], h[4])) { setMode(h[0]); return (true); }
 			for (int[] h : layerRowHits)
 				if (hit(c, h[1], h[2], h[3], h[4])) { setActiveLayer(h[0]); return (true); }
-			for (int[] h : sectionHits)
-				if (hit(c, h[1], h[2], h[3], h[4])) { sectionOpen[h[0]] = !sectionOpen[h[0]]; putBool("mastermap_sec_" + h[0], sectionOpen[h[0]]); return (true); }
+			for (long[] h : sessionRowHits)
+				if (hit(c, (int) h[1], (int) h[2], (int) h[3], (int) h[4])) { browseSession(h[0]); return (true); }
 			if (hit(c, mapX, bodyY, mapW, bodyH)) { panning = true; panLast = mc; ui.grabmouse(this); return (true); }
 		}
 		return (super.mousedown(mc, button));
