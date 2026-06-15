@@ -872,13 +872,22 @@ public class MapView extends Widget implements DTarget, Console.Directory {
 		} else if (msg == "polowner") {
 			String o = ((String) args[0]).intern();
 			if (MapProbeLog.enabled()) {
-				// B2 (report §21.1): owner string + cadence + player tile + segment/layer.
+				// B2 (§21.1) owner string + cadence + player tile + segment/layer, and B3 (§21.2)
+				// the claim overlay bits at the player tile (id 0/1 personal, 2/3 village per §1.7;
+				// which id is self vs foreign is what this probe is meant to resolve).
 				String pt = "?";
+				int olmask = 0;
+				int olid = -1;
 				try {
 					Gob pl = (playergob >= 0) ? glob.oc.getgob(playergob) : null;
 					if (pl != null) {
-						Coord t = pl.getc().div(tilesz);
-						pt = "(" + t.x + "," + t.y + ")";
+						Coord ptile = pl.getc().div(tilesz);
+						pt = "(" + ptile.x + "," + ptile.y + ")";
+						try {
+							olmask = getol(ptile);
+							olid = (olmask != 0) ? getolid(olmask) : -1;
+						} catch (Throwable ignore) {
+						}
 					}
 				} catch (Throwable ignore) {
 				}
@@ -892,7 +901,9 @@ public class MapView extends Widget implements DTarget, Console.Directory {
 					}
 				} catch (Throwable ignore) {
 				}
-				MapProbeLog.log("B2-polowner", "owner='" + o + "' playerTile=" + pt + " segment=" + seg + " layer=" + layer);
+				MapProbeLog.log("B2-polowner", "owner='" + o + "' playerTile=" + pt + " segment=" + seg +
+						" layer=" + layer + " overlayMask=" + olmask + " overlayId=" + olid +
+						" (B3: correlate owner<->overlayId; compare your own claim vs a foreign one)");
 			}
 			if (o != polowner) {
 				if (o.length() == 0) {
