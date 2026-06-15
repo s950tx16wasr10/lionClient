@@ -63,12 +63,20 @@ public class MasterMapWindow extends Window {
 
 	// map view
 	private int activeLayer = MapLayer.SURFACE;
-	private double viewCx, viewCy, zoom = 1.0;
+	private double viewCx, viewCy, zoom = 0.6;
 	private boolean viewInit = false, tilesRequested = false;
 	private volatile boolean tilesDirty = false;
 	private int tileSize = 100;
 	private final Map<Long, BufferedImage> tileImgs = new ConcurrentHashMap<Long, BufferedImage>();
 	private final Map<Long, Tex> tileTex = new HashMap<Long, Tex>();
+	// live grids straight off the minimap (same flat-colour source the in-game minimap draws),
+	// keyed by the backing image identity so we upload each grid texture at most once.
+	private final Map<BufferedImage, Tex> liveTex = new java.util.WeakHashMap<BufferedImage, Tex>();
+	private int liveDrawn = 0;
+	// map viewport clip rect (client space), set at the top of drawCanvas; every canvas
+	// primitive is clamped to this so nothing bleeds across the rest of the game (GOut has no
+	// GL scissor — frect/line never clip, and image() only clips to the GOut's own sz).
+	private int vx, vy, vw, vh;
 
 	// interaction
 	private boolean rsm = false, panning = false;
@@ -151,6 +159,51 @@ public class MasterMapWindow extends Window {
 	private void ledgerRow(GOut g, int x, int y, int w, String label, String value) {
 		MasterMapTheme.text(g, label, x + 10, y + 6, MasterMapTheme.TEXT_MUTED);
 		MasterMapTheme.rtext(g, (value == null || value.isEmpty()) ? "-" : value, x + w - 10, y + ROW_H / 2, MasterMapTheme.TEXT);
+	}
+
+	// ---- viewport-clamped canvas primitives -----------------------------------------
+	// GOut has no scissor, so every map draw must be clamped to [vx,vy,vw,vh] by hand or it
+	// paints over the whole game (the cause of the "surface layer darkens the game" bug).
+
+	private void cfill(GOut g, int x, int y, int w, int h) {
+		int x0 = Math.max(x, vx), y0 = Math.max(y, vy);
+		int x1 = Math.min(x + w, vx + vw), y1 = Math.min(y + h, vy + vh);
+		if (x1 > x0 && y1 > y0)
+			g.frect(new Coord(x0, y0), new Coord(x1 - x0, y1 - y0));
+	}
+
+	private void chline(GOut g, int x, int y, int w) {
+		if (y < vy || y > vy + vh)
+			return;
+		int x0 = Math.max(x, vx), x1 = Math.min(x + w, vx + vw);
+		if (x1 > x0)
+			g.line(new Coord(x0, y), new Coord(x1, y), 1);
+	}
+
+	private void cvline(GOut g, int x, int y, int h) {
+		if (x < vx || x > vx + vw)
+			return;
+		int y0 = Math.max(y, vy), y1 = Math.min(y + h, vy + vh);
+		if (y1 > y0)
+			g.line(new Coord(x, y0), new Coord(x, y1), 1);
+	}
+
+	private void cbox(GOut g, int x, int y, int w, int h) {
+		chline(g, x, y, w);
+		chline(g, x, y + h, w);
+		cvline(g, x, y, h);
+		cvline(g, x + w, y, h);
+	}
+
+	/** Blit one grid texture scaled to {@code ts}px at client (sx,sy), clipped to the viewport. */
+	private void ctile(GOut mg, Tex t, int sx, int sy, int ts) {
+		if (t == null || ts <= 0)
+			return;
+		if (sx + ts <= vx || sy + ts <= vy || sx >= vx + vw || sy >= vy + vh)
+			return;
+		// mg is reclipped to the viewport (origin = vx,vy; sz = vw,vh), so crender auto-clips
+		// the scaled blit to the viewport edges — no bleed, partial tiles handled by GL.
+		mg.image(t, new Coord(sx - vx, sy - vy), new Coord(ts, ts));
 	}
 
 	// ---- regions ----------------------------------------------------------------------
@@ -319,67 +372,76 @@ public class MasterMapWindow extends Window {
 
 	private void drawCanvas(GOut g) {
 		MasterMapTheme.frame(g, mapX, bodyY, mapW, bodyH, MasterMapTheme.PANEL_DARK);
-		int wx = mapX + 4, wy = bodyY + 4, ww = mapW - 8, wh = bodyH - 8;
+		vx = mapX + 4; vy = bodyY + 4; vw = mapW - 8; vh = bodyH - 8;
 		requestTilesOnce();
 		if (tilesDirty)
 			syncTex();
 		if (!viewInit)
 			initView();
+		boolean anch = anchored();
 		double tz = tileSize * zoom;
-		double cxs = wx + ww / 2.0, cys = wy + wh / 2.0;
+		double cxs = vx + vw / 2.0, cys = vy + vh / 2.0;
+		int ts = (int) Math.round(tz);
+		GOut mg = g.reclip(new Coord(vx, vy), new Coord(vw, vh)); // image() blits clip to this sz
+		boolean haveTiles = (anch && !tileTex.isEmpty()) || liveAvailable();
 		// faint grid (only when tiles are large enough to read)
-		if (tz >= 12 && !tileTex.isEmpty()) {
+		if (tz >= 12 && haveTiles) {
 			g.chcolor(GRID);
-			int fx0 = (int) Math.floor(viewCx - (ww / 2.0) / tz);
+			int fx0 = (int) Math.floor(viewCx - (vw / 2.0) / tz);
 			for (int fx = fx0; ; fx++) {
 				int sx = (int) Math.round(cxs + (fx - viewCx) * tz);
-				if (sx > wx + ww) break;
-				if (sx >= wx) g.line(new Coord(sx, wy), new Coord(sx, wy + wh), 1);
+				if (sx > vx + vw) break;
+				cvline(g, sx, vy, vh);
 			}
-			int fy0 = (int) Math.floor(viewCy - (wh / 2.0) / tz);
+			int fy0 = (int) Math.floor(viewCy - (vh / 2.0) / tz);
 			for (int fy = fy0; ; fy++) {
 				int sy = (int) Math.round(cys + (fy - viewCy) * tz);
-				if (sy > wy + wh) break;
-				if (sy >= wy) g.line(new Coord(wx, sy), new Coord(wx + ww, sy), 1);
+				if (sy > vy + vh) break;
+				chline(g, vx, sy, vw);
 			}
 			g.chcolor();
 		}
-		// mapped-extent frame (shadow + gold outline) behind tiles
-		int[] ext = extentScreen(cxs, cys, tz);
+		// committed-global extent frame (anchored only): shadow behind tiles
+		int[] ext = (anch && !tileTex.isEmpty()) ? extentScreen(cxs, cys, tz) : null;
 		if (ext != null) {
 			g.chcolor(new Color(0, 0, 0, 90));
-			g.frect(new Coord(ext[0] + 3, ext[1] + 3), new Coord(ext[2], ext[3]));
+			cfill(g, ext[0] + 3, ext[1] + 3, ext[2], ext[3]);
 			g.chcolor();
 		}
-		// tiles (whole-tile logical clip)
-		for (Map.Entry<Long, Tex> e : tileTex.entrySet()) {
-			long key = e.getKey();
-			int fx = (int) (key >> 32), fy = (int) key;
-			int sx = (int) Math.round(cxs + (fx - viewCx) * tz);
-			int sy = (int) Math.round(cys + (fy - viewCy) * tz);
-			int ts = (int) Math.round(tz);
-			if (sx >= wx && sy >= wy && sx + ts <= wx + ww && sy + ts <= wy + wh)
-				g.image(e.getValue(), new Coord(sx, sy), new Coord(ts, ts));
+		int drawn = 0;
+		// committed global tiles (Ferine frame) — only meaningful when anchored
+		if (anch) {
+			for (Map.Entry<Long, Tex> e : tileTex.entrySet()) {
+				long key = e.getKey();
+				int fx = (int) (key >> 32), fy = (int) key;
+				int sx = (int) Math.round(cxs + (fx - viewCx) * tz);
+				int sy = (int) Math.round(cys + (fy - viewCy) * tz);
+				ctile(mg, e.getValue(), sx, sy, ts);
+				drawn++;
+			}
 		}
+		// live grids straight off the minimap (current surroundings; identical to the in-game minimap)
+		drawn += drawLiveGrids(mg, cxs, cys, tz, ts, anch);
 		if (ext != null) {
 			g.chcolor(MasterMapTheme.GOLD_DARK);
-			g.rect(new Coord(ext[0] - 1, ext[1] - 1), new Coord(ext[2] + 2, ext[3] + 2));
+			cbox(g, ext[0] - 1, ext[1] - 1, ext[2] + 2, ext[3] + 2);
 			g.chcolor();
 		}
-		if (tileTex.isEmpty()) {
+		if (drawn == 0) {
 			MasterMapTheme.ctext(g, "No mapped tiles for this view.", mapX + mapW / 2, bodyY + bodyH / 2 - 8, MasterMapTheme.TEXT_MUTED);
-			MasterMapTheme.ctext(g, "Move through the world or switch to a mapped layer.", mapX + mapW / 2, bodyY + bodyH / 2 + 10, MasterMapTheme.TEXT_MUTED);
+			MasterMapTheme.ctext(g, anch ? "Move through the world or switch to a mapped layer."
+			                             : "Walk around to map your surroundings.", mapX + mapW / 2, bodyY + bodyH / 2 + 10, MasterMapTheme.TEXT_MUTED);
 		}
 		// you-are-here
-		Coord pf = playerFerineGrid();
-		if (pf != null) {
-			int px = (int) Math.round(cxs + (pf.x + 0.5 - viewCx) * tz);
-			int py = (int) Math.round(cys + (pf.y + 0.5 - viewCy) * tz);
-			if (px >= wx && px <= wx + ww && py >= wy && py <= wy + wh) {
+		Coord pw = playerWorldGrid();
+		if (pw != null) {
+			int px = (int) Math.round(cxs + (pw.x + 0.5 - viewCx) * tz);
+			int py = (int) Math.round(cys + (pw.y + 0.5 - viewCy) * tz);
+			if (px >= vx && px <= vx + vw && py >= vy && py <= vy + vh) {
 				g.chcolor(MasterMapTheme.STATUS_OK);
-				g.frect(new Coord(px - 4, py - 4), new Coord(8, 8));
+				cfill(g, px - 4, py - 4, 8, 8);
 				g.chcolor(MasterMapTheme.TEXT_DARK);
-				g.rect(new Coord(px - 4, py - 4), new Coord(8, 8));
+				cbox(g, px - 4, py - 4, 8, 8);
 				g.chcolor();
 			}
 		}
@@ -395,8 +457,60 @@ public class MasterMapWindow extends Window {
 		int bw = Text.render(lname).sz().x + 20;
 		MasterMapTheme.seal(g, mapX + mapW - 10 - bw, bodyY + 10, bw, 26, lname, activeLayer == 99 ? MasterMapTheme.STATUS_LOCAL : MasterMapTheme.STATUS_OK);
 		// plaques
-		plaque(g, mapX + 10, bodyY + bodyH - 32, 250, 22, "Ferine " + (pf == null ? "--, --" : (pf.x + ", " + pf.y)) + "  |  " + lname);
+		plaque(g, mapX + 10, bodyY + bodyH - 32, 280, 22,
+		       (anch ? "Ferine " : "Local ") + (pw == null ? "--, --" : (pw.x + ", " + pw.y)) + "  |  " + lname);
 		plaque(g, mapX + mapW - 128, bodyY + bodyH - 32, 118, 22, "Zoom " + (int) Math.round(zoom * 100) + "%");
+	}
+
+	/** True if the player's current layer matches the viewed layer (so live grids are valid). */
+	private boolean liveAvailable() {
+		try {
+			if (ui == null || ui.slen == null || ui.slen.mini == null)
+				return (false);
+			GeolocManager geo = geoloc();
+			int pl = (geo != null) ? geo.currentLayer() : MapLayer.SURFACE;
+			return (pl == activeLayer) && (ui.slen.mini.getPlayerGridCoord() != null);
+		} catch (Throwable t) {
+			return (false);
+		}
+	}
+
+	/** Draw the live minimap grids around the player; returns the count drawn. */
+	private int drawLiveGrids(GOut mg, double cxs, double cys, double tz, int ts, boolean anch) {
+		int n = 0;
+		try {
+			if (!liveAvailable())
+				return (0);
+			MiniMap m = ui.slen.mini;
+			GeolocManager geo = geoloc();
+			Coord pc = m.getPlayerGridCoord();
+			if (pc == null)
+				return (0);
+			if (liveTex.size() > 512) {
+				for (Tex t : liveTex.values())
+					if (t instanceof TexI) ((TexI) t).dispose();
+				liveTex.clear();
+			}
+			int rad = Math.min(48, (int) Math.ceil(Math.max(vw, vh) / (2.0 * tz)) + 2);
+			for (int dy = -rad; dy <= rad; dy++) {
+				for (int dx = -rad; dx <= rad; dx++) {
+					Coord cg = pc.add(dx, dy);
+					BufferedImage img = m.getGridTile(cg);
+					if (img == null)
+						continue;
+					Tex t = liveTex.get(img);
+					if (t == null) { t = new TexI(img); liveTex.put(img, t); }
+					Coord w = (anch && geo != null) ? geo.sessionTileToFerine(cg) : cg;
+					int sx = (int) Math.round(cxs + (w.x - viewCx) * tz);
+					int sy = (int) Math.round(cys + (w.y - viewCy) * tz);
+					ctile(mg, t, sx, sy, ts);
+					n++;
+				}
+			}
+		} catch (Throwable t) {
+		}
+		liveDrawn = n;
+		return (n);
 	}
 
 	private int[] extentScreen(double cxs, double cys, double tz) {
@@ -518,44 +632,66 @@ public class MasterMapWindow extends Window {
 				sizeSet = true;
 			}
 		}
-		viewInit = false; // re-fit to the freshly loaded extent
+		// keep the user's current view; tile refreshes must not yank the camera
 	}
 
+	/** First-open default view: centre on the player (works anchored or not); else fit committed tiles. */
 	private void initView() {
-		if (!tileTex.isEmpty()) {
-			fitTiles();
+		Coord pw = playerWorldGrid();
+		if (pw != null) {
+			viewCx = pw.x + 0.5; viewCy = pw.y + 0.5;
+			if (zoom <= 0) zoom = 0.6;
 			viewInit = true;
 			return;
 		}
-		Coord pf = playerFerineGrid();
-		if (pf != null) {
-			viewCx = pf.x; viewCy = pf.y; viewInit = true;
+		if (!tileTex.isEmpty()) {
+			fitTiles();
+			viewInit = true;
 		}
+		// otherwise leave the default and retry next frame once a player/tiles appear
 	}
 
-	private Coord playerFerineGrid() {
+	/** The player's grid in the active view frame: Ferine when anchored, raw session grid otherwise. */
+	private Coord playerWorldGrid() {
 		try {
+			Coord pc = (ui != null && ui.slen != null && ui.slen.mini != null) ? ui.slen.mini.getPlayerGridCoord() : null;
+			if (pc == null) {
+				if (ui == null || ui.mainview == null || ui.sess == null)
+					return (null);
+				Gob pl = ui.sess.glob.oc.getgob(ui.mainview.playergob);
+				if (pl == null)
+					return (null);
+				pc = pl.getc().div(tilesz).div(cmaps);
+			}
 			GeolocManager geo = geoloc();
-			if (geo == null || !geo.isAnchored() || ui.mainview == null || ui.sess == null)
-				return (null);
-			Gob pl = ui.sess.glob.oc.getgob(ui.mainview.playergob);
-			if (pl == null)
-				return (null);
-			return (geo.sessionTileToFerine(pl.getc().div(tilesz).div(cmaps)));
+			if (geo != null && geo.isAnchored())
+				return (geo.sessionTileToFerine(pc));
+			return (pc);
 		} catch (Throwable t) {
 			return (null);
 		}
 	}
 
-	private void centerOnPlayer() {
-		Coord pf = playerFerineGrid();
-		if (pf != null) { viewCx = pf.x; viewCy = pf.y; }
+	/** The player's Ferine grid, or null when unanchored (for the read-only ledger display). */
+	private Coord playerFerineGrid() {
+		GeolocManager geo = geoloc();
+		if (geo == null || !geo.isAnchored())
+			return (null);
+		return (playerWorldGrid());
 	}
 
-	/** Fit the mapped extent to ~72% of the viewport (handoff §9.3). */
+	private void centerOnPlayer() {
+		Coord pw = playerWorldGrid();
+		if (pw != null) { viewCx = pw.x + 0.5; viewCy = pw.y + 0.5; }
+	}
+
+	/** Fit committed tiles to ~72% of the viewport; with none, centre on the player at a readable zoom. */
 	private void fitTiles() {
-		if (tileTex.isEmpty())
+		if (tileTex.isEmpty()) {
+			centerOnPlayer();
+			zoom = clampZoom(0.6);
 			return;
+		}
 		int minx = Integer.MAX_VALUE, miny = Integer.MAX_VALUE, maxx = Integer.MIN_VALUE, maxy = Integer.MIN_VALUE;
 		for (long key : tileTex.keySet()) {
 			int fx = (int) (key >> 32), fy = (int) key;
@@ -570,7 +706,7 @@ public class MasterMapWindow extends Window {
 	}
 
 	private static double clampZoom(double z) {
-		return Math.max(0.05, Math.min(8.0, z));
+		return Math.max(0.02, Math.min(8.0, z));
 	}
 
 	// ---- interaction -----------------------------------------------------------------
