@@ -34,11 +34,14 @@ import java.sql.Statement;
  *   <li>v7 — relabel layer 99 "Non-Surface Unknown" + add interior/cellar layers (probe handoff §2).</li>
  *   <li>v8 — segment environment classification columns + segment_environment_observations (handoff §4).</li>
  *   <li>v9 — cave-layer relative/absolute graph: cave_layer_nodes + cave_layer_edges (handoff §6).</li>
+ *   <li>v10 — groups/tags/labels/search retrieval layer: map_groups, map_tags, per-type tag joins,
+ *       group columns, map_labels, map_search_entries + seeded default groups and system tags
+ *       (groups-tags-labels handoff §5-9).</li>
  * </ul>
  */
 final class SQLiteSchemaMigrator {
 	/** Highest schema version this build knows how to produce. */
-	static final int TARGET_VERSION = 9;
+	static final int TARGET_VERSION = 10;
 
 	private final Connection db;
 
@@ -60,6 +63,7 @@ final class SQLiteSchemaMigrator {
 		if (version < 7) step(7);
 		if (version < 8) step(8);
 		if (version < 9) step(9);
+		if (version < 10) step(10);
 		setMetadata("schema_version", String.valueOf(getUserVersion()));
 	}
 
@@ -77,6 +81,7 @@ final class SQLiteSchemaMigrator {
 				case 7: migrateToV7(); break;
 				case 8: migrateToV8(); break;
 				case 9: migrateToV9(); break;
+				case 10: migrateToV10(); break;
 				default: throw new SQLException("unknown migration target v" + target);
 			}
 			setUserVersion(target);
@@ -378,6 +383,105 @@ final class SQLiteSchemaMigrator {
 			"notes TEXT)");
 		exec("CREATE INDEX IF NOT EXISTS idx_cave_nodes_segment ON cave_layer_nodes(segment_id)");
 		exec("CREATE INDEX IF NOT EXISTS idx_cave_edges_from ON cave_layer_edges(from_node_id)");
+	}
+
+	// ---- v10: groups / tags / labels / search retrieval layer (groups-tags handoff §5-9) ---
+
+	private void migrateToV10() throws SQLException {
+		// Generic curated groups (folders) — apply across POIs, pins, claims, travel (not pins-only).
+		exec("CREATE TABLE IF NOT EXISTS map_groups (" +
+			"id INTEGER PRIMARY KEY AUTOINCREMENT, parent_id INTEGER, name TEXT NOT NULL, " +
+			"slug TEXT NOT NULL UNIQUE, icon_id TEXT, color INTEGER, sort_order INTEGER NOT NULL DEFAULT 0, " +
+			"visible INTEGER NOT NULL DEFAULT 1, exportable_default INTEGER NOT NULL DEFAULT 1, " +
+			"privacy_default TEXT NOT NULL DEFAULT 'public')");
+		// Canonical cross-cutting tag definitions (system + user).
+		exec("CREATE TABLE IF NOT EXISTS map_tags (" +
+			"id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, slug TEXT NOT NULL UNIQUE, " +
+			"color INTEGER, icon_id TEXT, system_tag INTEGER NOT NULL DEFAULT 0)");
+
+		// Per-type tag joins (handoff §5.4 — explicit joins, no polymorphic table). v3 already
+		// shipped pin_tags as a *definitions* table + manual_pin_tags as the pin join, so the pin
+		// join keeps its existing name and merely gains `source`; the rest follow the handoff names.
+		exec("CREATE TABLE IF NOT EXISTS poi_tags (" +
+			"poi_id INTEGER NOT NULL, tag_id INTEGER NOT NULL, source TEXT NOT NULL DEFAULT 'user', " +
+			"PRIMARY KEY(poi_id, tag_id))");
+		exec("CREATE TABLE IF NOT EXISTS travel_node_tags (" +
+			"travel_node_id INTEGER NOT NULL, tag_id INTEGER NOT NULL, source TEXT NOT NULL DEFAULT 'user', " +
+			"PRIMARY KEY(travel_node_id, tag_id))");
+		exec("CREATE TABLE IF NOT EXISTS claim_region_tags (" +
+			"claim_region_id INTEGER NOT NULL, tag_id INTEGER NOT NULL, source TEXT NOT NULL DEFAULT 'user', " +
+			"PRIMARY KEY(claim_region_id, tag_id))");
+		exec("CREATE TABLE IF NOT EXISTS claim_object_tags (" +
+			"claim_object_id INTEGER NOT NULL, tag_id INTEGER NOT NULL, source TEXT NOT NULL DEFAULT 'user', " +
+			"PRIMARY KEY(claim_object_id, tag_id))");
+		addColumn("manual_pin_tags", "source", "TEXT NOT NULL DEFAULT 'user'");
+
+		// Group assignment columns. POIs use the precise catalog/user split so Auto-POI catalog
+		// defaults never clobber a user override (handoff §5.3, §10); others get a single group_id.
+		addColumn("pois", "catalog_group_id", "INTEGER");
+		addColumn("pois", "user_group_id", "INTEGER");
+		addColumn("travel_nodes", "group_id", "INTEGER");
+		addColumn("claim_regions", "group_id", "INTEGER");
+		addColumn("claim_objects", "group_id", "INTEGER");
+		// manual_pins already carries group_id (v3); it references map_groups going forward.
+
+		// Labels / aliases / searchable names (handoff §6).
+		exec("CREATE TABLE IF NOT EXISTS map_labels (" +
+			"id INTEGER PRIMARY KEY AUTOINCREMENT, item_type TEXT NOT NULL, item_id INTEGER NOT NULL, " +
+			"label TEXT NOT NULL, normalized_label TEXT NOT NULL, label_kind TEXT NOT NULL DEFAULT 'display', " +
+			"source TEXT NOT NULL DEFAULT 'user', created_at INTEGER NOT NULL)");
+		exec("CREATE INDEX IF NOT EXISTS idx_map_labels_item ON map_labels(item_type, item_id)");
+		exec("CREATE INDEX IF NOT EXISTS idx_map_labels_norm ON map_labels(normalized_label)");
+
+		// Simple search index (handoff §7 — LIKE for now, FTS later).
+		exec("CREATE TABLE IF NOT EXISTS map_search_entries (" +
+			"id INTEGER PRIMARY KEY AUTOINCREMENT, item_type TEXT NOT NULL, item_id INTEGER NOT NULL, " +
+			"layer_id INTEGER, group_id INTEGER, search_text TEXT NOT NULL, normalized_text TEXT NOT NULL, " +
+			"privacy_class TEXT NOT NULL DEFAULT 'public', exportable INTEGER NOT NULL DEFAULT 1, " +
+			"updated_at INTEGER NOT NULL)");
+		exec("CREATE INDEX IF NOT EXISTS idx_search_norm ON map_search_entries(normalized_text)");
+		exec("CREATE INDEX IF NOT EXISTS idx_search_item ON map_search_entries(item_type, item_id)");
+		exec("CREATE INDEX IF NOT EXISTS idx_poi_tags_tag ON poi_tags(tag_id)");
+		exec("CREATE INDEX IF NOT EXISTS idx_travel_node_tags_tag ON travel_node_tags(tag_id)");
+
+		seedDefaultGroups();
+		seedSystemTags();
+	}
+
+	/** Seed the curated default groups (handoff §8). Idempotent via slug uniqueness. */
+	private void seedDefaultGroups() throws SQLException {
+		String[][] groups = {
+			{"Mines", "mines"}, {"Caves", "caves"}, {"Travel", "travel"}, {"Claims", "claims"},
+			{"Resources", "resources"}, {"Private", "private"}, {"User Pins", "user-pins"},
+			{"Villages", "villages"}, {"Roads", "roads"}, {"Review", "review"}
+		};
+		try (PreparedStatement ps = db.prepareStatement(
+				"INSERT OR IGNORE INTO map_groups(name, slug, sort_order, privacy_default) VALUES(?,?,?,?)")) {
+			for (int i = 0; i < groups.length; i++) {
+				ps.setString(1, groups[i][0]);
+				ps.setString(2, groups[i][1]);
+				ps.setInt(3, i);
+				ps.setString(4, groups[i][1].equals("private") ? "private" : "public");
+				ps.executeUpdate();
+			}
+		}
+	}
+
+	/** Seed the system tags (handoff §9), all with {@code system_tag = 1}. Idempotent via slug uniqueness. */
+	private void seedSystemTags() throws SQLException {
+		String[] tags = {
+			"private", "export-off", "unresolved", "needs-review", "high-value", "dangerous",
+			"surface", "cave", "interior", "non-surface-unknown", "foreign", "own", "unknown-owner",
+			"auto-detected", "manual", "travel-node", "claim-object", "label-only", "stale", "missing", "conflicted"
+		};
+		try (PreparedStatement ps = db.prepareStatement(
+				"INSERT OR IGNORE INTO map_tags(name, slug, system_tag) VALUES(?,?,1)")) {
+			for (String t : tags) {
+				ps.setString(1, t);
+				ps.setString(2, t);
+				ps.executeUpdate();
+			}
+		}
 	}
 
 	// ---- helpers ----------------------------------------------------------------------

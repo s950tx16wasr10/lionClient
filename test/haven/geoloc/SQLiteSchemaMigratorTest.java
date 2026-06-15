@@ -155,6 +155,46 @@ public class SQLiteSchemaMigratorTest {
 	}
 
 	@Test
+	public void migratesV10GroupsTagsLabelsSearch() throws Exception {
+		buildPhaseABaseline(); // also exercise the full v1->v10 chain over existing data
+		try (Connection c = open()) {
+			new SQLiteSchemaMigrator(c).migrate();
+			assertEquals(SQLiteSchemaMigrator.TARGET_VERSION, userVersion(c));
+
+			// New retrieval-layer tables (handoff §5-7).
+			assertTrue(tableExists(c, "map_groups"));
+			assertTrue(tableExists(c, "map_tags"));
+			assertTrue(tableExists(c, "poi_tags"));
+			assertTrue(tableExists(c, "travel_node_tags"));
+			assertTrue(tableExists(c, "claim_region_tags"));
+			assertTrue(tableExists(c, "claim_object_tags"));
+			assertTrue(tableExists(c, "map_labels"));
+			assertTrue(tableExists(c, "map_search_entries"));
+
+			// Group columns across object types (handoff §5.3) — POIs use catalog/user split.
+			assertTrue(hasColumn(c, "pois", "catalog_group_id"));
+			assertTrue(hasColumn(c, "pois", "user_group_id"));
+			assertTrue(hasColumn(c, "travel_nodes", "group_id"));
+			assertTrue(hasColumn(c, "claim_regions", "group_id"));
+			assertTrue(hasColumn(c, "claim_objects", "group_id"));
+			assertTrue(hasColumn(c, "manual_pin_tags", "source"));
+
+			// Seeds (handoff §8/§9).
+			assertEquals(10, count(c, "map_groups"));
+			assertEquals(21, count(c, "map_tags"));
+			assertEquals(21, scalar(c, "SELECT count(*) FROM map_tags WHERE system_tag=1"));
+			assertEquals(1, scalar(c, "SELECT count(*) FROM map_groups WHERE slug='mines'"));
+			assertEquals(1, scalar(c, "SELECT count(*) FROM map_groups WHERE slug='private' AND privacy_default='private'"));
+			assertEquals(1, scalar(c, "SELECT count(*) FROM map_tags WHERE slug='auto-detected'"));
+
+			// Re-running must not duplicate seeds (idempotent).
+			new SQLiteSchemaMigrator(c).migrate();
+			assertEquals(10, count(c, "map_groups"));
+			assertEquals(21, count(c, "map_tags"));
+		}
+	}
+
+	@Test
 	public void migratesFreshDatabase() throws Exception {
 		try (Connection c = open()) {
 			assertEquals(0, userVersion(c));
