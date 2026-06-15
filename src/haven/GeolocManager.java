@@ -556,6 +556,27 @@ public final class GeolocManager {
 		return sessionTileToFerine(segmentTile);
 	}
 
+	/**
+	 * Synchronous session close for a JVM shutdown hook. Unlike {@link #end()} (which enqueues to
+	 * the daemon worker that may not run during shutdown), this writes directly under the store's
+	 * lock. Best effort — a hard kill (SIGKILL) still can't be caught.
+	 */
+	public void endNow() {
+		try {
+			final long id = mapSessionId;
+			if (id < 0 || !MasterMap.instance().available())
+				return;
+			MasterMapStore store = MasterMap.instance().store();
+			if (store == null)
+				return;
+			long seg = currentSegmentId;
+			if (seg >= 0)
+				store.endSegment(seg, SegmentDiscontinuity.CLIENT_SHUTDOWN);
+			store.endSession(id);
+		} catch (Throwable t) {
+		}
+	}
+
 	private static BufferedImage copy(BufferedImage src) {
 		if (src == null)
 			return null;

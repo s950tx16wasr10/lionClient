@@ -65,4 +65,10 @@ public final class ClientSessionContext {
 		if (geoloc != null)
 			geoloc.end();
 	}
+
+	/** Synchronously end this session's master-map session (for JVM shutdown hooks). */
+	void endGeolocNow() {
+		if (geoloc != null)
+			geoloc.endNow();
+	}
 }

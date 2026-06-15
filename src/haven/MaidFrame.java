@@ -16,6 +16,18 @@ public class MaidFrame extends MainFrame implements KeyListener {
 	public MaidFrame(int w, int h) {
 		super(w, h);
 
+		// Close any still-open map sessions on clean JVM exit (master-map report §3.6).
+		// Char-switch/eject already close via SessionManager; this covers quitting the app.
+		Runtime.getRuntime().addShutdownHook(new Thread(new Runnable() {
+			public void run() {
+				try {
+					for (ClientSessionContext ctx : smgr.snapshot())
+						ctx.endGeolocNow();
+				} catch (Throwable t) {
+				}
+			}
+		}, "mastermap-session-close"));
+
 		Console.setscmd("bot", new Console.Command() {
 			public void run(Console cons, String[] args) {
 				String[] maidArgs = null;

@@ -25,6 +25,7 @@ public final class SessionManager {
 		int i = indexOfData(oldData);
 		ClientSessionContext ctx = new ClientSessionContext(newData);
 		if (i >= 0) {
+			sessions.get(i).endGeoloc(); // close the outgoing character's map session (char switch / relogin)
 			sessions.set(i, ctx);
 		} else {
 			sessions.add(ctx);
@@ -77,6 +78,7 @@ public final class SessionManager {
 	public synchronized boolean removeAt(int idx) {
 		if (idx < 0 || idx >= sessions.size())
 			return false;
+		sessions.get(idx).endGeoloc(); // close the ejected session's map session
 		sessions.remove(idx);
 		if (sessions.isEmpty())
 			activeIndex = -1;
