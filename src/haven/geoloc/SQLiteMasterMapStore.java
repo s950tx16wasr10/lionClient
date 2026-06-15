@@ -104,6 +104,67 @@ public final class SQLiteMasterMapStore implements MasterMapStore {
 	}
 
 	@Override
+	public synchronized long startSegment(long sessionId, int segmentIndex, int layerId, String startReason) {
+		try (PreparedStatement ps = conn.prepareStatement(
+				"INSERT INTO map_position_segments(session_id, segment_index, started_at, start_reason, layer_id, anchor_status) " +
+				"VALUES(?,?,?,?,?, 'unanchored')", Statement.RETURN_GENERATED_KEYS)) {
+			ps.setLong(1, sessionId);
+			ps.setInt(2, segmentIndex);
+			ps.setLong(3, now());
+			ps.setString(4, startReason);
+			ps.setInt(5, layerId);
+			ps.executeUpdate();
+			try (ResultSet keys = ps.getGeneratedKeys()) {
+				return keys.next() ? keys.getLong(1) : -1;
+			}
+		} catch (SQLException e) {
+			throw new RuntimeException("startSegment failed", e);
+		}
+	}
+
+	@Override
+	public synchronized void endSegment(long segmentId, String endReason) {
+		try (PreparedStatement ps = conn.prepareStatement(
+				"UPDATE map_position_segments SET ended_at=?, end_reason=? WHERE id=? AND ended_at IS NULL")) {
+			ps.setLong(1, now());
+			ps.setString(2, endReason);
+			ps.setLong(3, segmentId);
+			ps.executeUpdate();
+		} catch (SQLException e) {
+			throw new RuntimeException("endSegment failed", e);
+		}
+	}
+
+	@Override
+	public synchronized void setSegmentAnchor(long segmentId, String status, Integer offsetX, Integer offsetY,
+	                                          double confidence, String source) {
+		try (PreparedStatement ps = conn.prepareStatement(
+				"UPDATE map_position_segments SET anchor_status=?, anchor_confidence=?, anchor_source=?, " +
+				"ferine_origin_x=?, ferine_origin_y=? WHERE id=?")) {
+			ps.setString(1, status);
+			ps.setDouble(2, confidence);
+			ps.setString(3, source);
+			if (offsetX == null) ps.setNull(4, java.sql.Types.INTEGER); else ps.setInt(4, offsetX);
+			if (offsetY == null) ps.setNull(5, java.sql.Types.INTEGER); else ps.setInt(5, offsetY);
+			ps.setLong(6, segmentId);
+			ps.executeUpdate();
+		} catch (SQLException e) {
+			throw new RuntimeException("setSegmentAnchor failed", e);
+		}
+	}
+
+	@Override
+	public synchronized void setSessionActiveSegment(long sessionId, long segmentId) {
+		try (PreparedStatement ps = conn.prepareStatement("UPDATE map_sessions SET active_segment_id=? WHERE id=?")) {
+			ps.setLong(1, segmentId);
+			ps.setLong(2, sessionId);
+			ps.executeUpdate();
+		} catch (SQLException e) {
+			throw new RuntimeException("setSessionActiveSegment failed", e);
+		}
+	}
+
+	@Override
 	public synchronized void setSessionAnchor(long sessionId, String status, Integer offsetX, Integer offsetY,
 	                                          double confidence, String source, boolean locked) {
 		try (PreparedStatement ps = conn.prepareStatement(

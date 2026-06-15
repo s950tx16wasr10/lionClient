@@ -30,6 +30,26 @@ public interface MasterMapStore extends AutoCloseable {
 
 	void endSession(long sessionId);
 
+	/**
+	 * Begin a position segment within a session (report §9). A segment is one continuous
+	 * spatial interval; teleports/layer changes end one and start the next. {@code startReason}
+	 * is one of the {@code SegmentDiscontinuity} start reasons. Returns the new segment id.
+	 */
+	long startSegment(long sessionId, int segmentIndex, int layerId, String startReason);
+
+	/** End a position segment with an end reason (report §9.3). */
+	void endSegment(long segmentId, String endReason);
+
+	/**
+	 * Record a segment's anchor state. The session-grid&rarr;Ferine offset is stored as the
+	 * segment's {@code ferine_origin} (the Ferine coord of session-local origin (0,0)).
+	 */
+	void setSegmentAnchor(long segmentId, String status, Integer offsetX, Integer offsetY,
+	                      double confidence, String source);
+
+	/** Point a session at its currently-active segment. */
+	void setSessionActiveSegment(long sessionId, long segmentId);
+
 	/** Record the session's anchor state (status, session->Ferine offset, confidence, source). */
 	void setSessionAnchor(long sessionId, String status, Integer offsetX, Integer offsetY,
 	                      double confidence, String source, boolean locked);
