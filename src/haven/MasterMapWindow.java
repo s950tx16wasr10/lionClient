@@ -4,6 +4,7 @@ import haven.geoloc.MapLayer;
 import haven.geoloc.MapTileImage;
 import haven.geoloc.MasterMap;
 import haven.geoloc.MasterMapStore;
+import haven.geoloc.SessionSummary;
 
 import java.awt.Color;
 import java.awt.image.BufferedImage;
@@ -67,7 +68,8 @@ public class MasterMapWindow extends Window {
 	// map view
 	private int activeLayer = MapLayer.SURFACE;
 	private double viewCx, viewCy, zoom = 0.6;
-	private boolean viewInit = false, tilesRequested = false;
+	private boolean viewInit = false;
+	private String tilesKey = ""; // "G:<layer>" (global) or "S<sid>:<layer>" (browsed session)
 	private volatile boolean tilesDirty = false;
 	private int tileSize = 100;
 	private final Map<Long, BufferedImage> tileImgs = new ConcurrentHashMap<Long, BufferedImage>();
@@ -86,7 +88,7 @@ public class MasterMapWindow extends Window {
 		final long id; final String title, sub; final int tiles;
 		SessionRow(long id, String title, String sub, int tiles) { this.id = id; this.title = title; this.sub = sub; this.tiles = tiles; }
 	}
-	private final List<SessionRow> sessions = new ArrayList<SessionRow>();
+	private volatile List<SessionRow> sessions = new ArrayList<SessionRow>(); // replaced atomically off-thread
 	private volatile boolean sessionsLoaded = false, sessionsRequested = false;
 	private long browseSessionId = -1;
 
@@ -463,17 +465,18 @@ public class MasterMapWindow extends Window {
 	private void drawCanvas(GOut g) {
 		MasterMapTheme.frame(g, mapX, bodyY, mapW, bodyH, MasterMapTheme.PANEL_DARK);
 		vx = mapX + 4; vy = bodyY + 4; vw = mapW - 8; vh = bodyH - 8;
-		requestTilesOnce();
+		requestTilesIfStale();
 		if (tilesDirty)
 			syncTex();
 		if (!viewInit)
 			initView();
 		boolean anch = anchored();
+		boolean browse = browsing();
 		double tz = tileSize * zoom;
 		double cxs = vx + vw / 2.0, cys = vy + vh / 2.0;
 		int ts = (int) Math.round(tz);
 		GOut mg = g.reclip(new Coord(vx, vy), new Coord(vw, vh)); // image() blits clip to this sz
-		boolean haveTiles = (anch && !tileTex.isEmpty()) || liveAvailable();
+		boolean haveTiles = ((browse || anch) && !tileTex.isEmpty()) || (!browse && liveAvailable());
 		// faint grid (only when tiles are large enough to read)
 		if (tz >= 12 && haveTiles) {
 			g.chcolor(GRID);
@@ -491,39 +494,49 @@ public class MasterMapWindow extends Window {
 			}
 			g.chcolor();
 		}
-		// committed-global extent frame (anchored only): shadow behind tiles
-		int[] ext = (anch && !tileTex.isEmpty()) ? extentScreen(cxs, cys, tz) : null;
+		// mapped-extent frame (shadow behind tiles): committed globals, or the browsed session
+		int[] ext = ((browse || anch) && !tileTex.isEmpty()) ? extentScreen(cxs, cys, tz) : null;
 		if (ext != null) {
 			g.chcolor(new Color(0, 0, 0, 90));
 			cfill(g, ext[0] + 3, ext[1] + 3, ext[2], ext[3]);
 			g.chcolor();
 		}
 		int drawn = 0;
-		// committed global tiles (Ferine frame) — only meaningful when anchored
-		if (anch) {
+		if (browse) {
+			// browsed session's local observed tiles (session-grid frame; no anchor needed)
 			for (Map.Entry<Long, Tex> e : tileTex.entrySet()) {
 				long key = e.getKey();
 				int fx = (int) (key >> 32), fy = (int) key;
-				int sx = (int) Math.round(cxs + (fx - viewCx) * tz);
-				int sy = (int) Math.round(cys + (fy - viewCy) * tz);
-				ctile(mg, e.getValue(), sx, sy, ts);
+				ctile(mg, e.getValue(), (int) Math.round(cxs + (fx - viewCx) * tz), (int) Math.round(cys + (fy - viewCy) * tz), ts);
 				drawn++;
 			}
+		} else {
+			// committed global tiles (Ferine frame) — only meaningful when anchored
+			if (anch) {
+				for (Map.Entry<Long, Tex> e : tileTex.entrySet()) {
+					long key = e.getKey();
+					int fx = (int) (key >> 32), fy = (int) key;
+					ctile(mg, e.getValue(), (int) Math.round(cxs + (fx - viewCx) * tz), (int) Math.round(cys + (fy - viewCy) * tz), ts);
+					drawn++;
+				}
+			}
+			// live grids straight off the minimap (current surroundings; identical to the in-game minimap)
+			drawn += drawLiveGrids(mg, cxs, cys, tz, ts, anch);
 		}
-		// live grids straight off the minimap (current surroundings; identical to the in-game minimap)
-		drawn += drawLiveGrids(mg, cxs, cys, tz, ts, anch);
 		if (ext != null) {
 			g.chcolor(MasterMapTheme.GOLD_DARK);
 			cbox(g, ext[0] - 1, ext[1] - 1, ext[2] + 2, ext[3] + 2);
 			g.chcolor();
 		}
 		if (drawn == 0) {
-			MasterMapTheme.ctext(g, "No mapped tiles for this view.", mapX + mapW / 2, bodyY + bodyH / 2 - 8, MasterMapTheme.TEXT_MUTED);
-			MasterMapTheme.ctext(g, anch ? "Move through the world or switch to a mapped layer."
-			                             : "Walk around to map your surroundings.", mapX + mapW / 2, bodyY + bodyH / 2 + 10, MasterMapTheme.TEXT_MUTED);
+			MasterMapTheme.ctext(g, browse ? "This session has no tiles on this layer." : "No mapped tiles for this view.",
+			                     mapX + mapW / 2, bodyY + bodyH / 2 - 8, MasterMapTheme.TEXT_MUTED);
+			if (!browse)
+				MasterMapTheme.ctext(g, anch ? "Move through the world or switch to a mapped layer."
+				                             : "Walk around to map your surroundings.", mapX + mapW / 2, bodyY + bodyH / 2 + 10, MasterMapTheme.TEXT_MUTED);
 		}
-		// you-are-here
-		Coord pw = playerWorldGrid();
+		// you-are-here (live view only — a browsed session is in its own frame)
+		Coord pw = browse ? null : playerWorldGrid();
 		if (pw != null) {
 			int px = (int) Math.round(cxs + (pw.x + 0.5 - viewCx) * tz);
 			int py = (int) Math.round(cys + (pw.y + 0.5 - viewCy) * tz);
@@ -547,8 +560,10 @@ public class MasterMapWindow extends Window {
 		int bw = Text.render(lname).sz().x + 20;
 		MasterMapTheme.seal(g, mapX + mapW - 10 - bw, bodyY + 10, bw, 26, lname, activeLayer == 99 ? MasterMapTheme.STATUS_LOCAL : MasterMapTheme.STATUS_OK);
 		// plaques
-		plaque(g, mapX + 10, bodyY + bodyH - 32, 280, 22,
-		       (anch ? "Ferine " : "Local ") + (pw == null ? "--, --" : (pw.x + ", " + pw.y)) + "  |  " + lname);
+		String posPlaque = browse
+			? ("Session #" + browseSessionId + "  |  " + lname)
+			: ((anch ? "Ferine " : "Local ") + (pw == null ? "--, --" : (pw.x + ", " + pw.y)) + "  |  " + lname);
+		plaque(g, mapX + 10, bodyY + bodyH - 32, 280, 22, posPlaque);
 		plaque(g, mapX + mapW - 128, bodyY + bodyH - 32, 118, 22, "Zoom " + (int) Math.round(zoom * 100) + "%");
 	}
 
@@ -675,26 +690,60 @@ public class MasterMapWindow extends Window {
 	private void requestSessionsOnce() {
 		if (sessionsRequested)
 			return;
-		sessionsRequested = true;
-		// Real load (off the worker thread) is wired in the Sessions-browsing pass.
-		sessionsLoaded = true;
+		try {
+			if (!MasterMap.instance().available())
+				return; // retry next frame until the store is up
+			sessionsRequested = true;
+			MasterMap.instance().submit(new Runnable() {
+				public void run() {
+					try {
+						MasterMapStore store = MasterMap.instance().store();
+						if (store == null)
+							return;
+						List<SessionSummary> ss = store.listSessions();
+						List<SessionRow> rows = new ArrayList<SessionRow>();
+						for (SessionSummary s : ss) {
+							String title = (s.characterName != null && !s.characterName.isEmpty())
+								? s.characterName : ("Session " + s.id);
+							String sub = s.tileCount + " tiles  |  " + (s.anchored ? "anchored" : "local") + "  |  #" + s.id;
+							rows.add(new SessionRow(s.id, title, sub, s.tileCount));
+						}
+						sessions = rows; // atomic publish (volatile)
+						sessionsLoaded = true;
+					} catch (Throwable t) {
+					}
+				}
+			});
+		} catch (Throwable t) {
+		}
 	}
 
 	private void browseSession(long sid) {
-		browseSessionId = (sid == browseSessionId) ? -1 : sid;
+		browseSessionId = (sid == browseSessionId) ? -1 : sid; // toggle: click selected row to go back to live
+		viewInit = false; // tilesKey is now stale -> requestTilesIfStale() reloads next frame
 	}
 
 	// ---- map tiles --------------------------------------------------------------------
 
-	private void requestTilesOnce() {
-		if (tilesRequested)
+	/** True while the user is browsing a historical local session (Sessions mode + a selection). */
+	private boolean browsing() {
+		return (activeMode == M_SESSIONS && browseSessionId >= 0);
+	}
+
+	/** (Re)load canvas tiles whenever the layer or the global-vs-session source changes. */
+	private void requestTilesIfStale() {
+		String want = (browsing() ? ("S" + browseSessionId) : "G") + ":" + activeLayer;
+		if (want.equals(tilesKey))
 			return;
-		tilesRequested = true;
+		tilesKey = want;
+		viewInit = false; // refit to the new source's extent
 		refreshTiles();
 	}
 
 	private void refreshTiles() {
 		final int layer = activeLayer;
+		final boolean browse = browsing();
+		final long sid = browseSessionId;
 		try {
 			if (!MasterMap.instance().available())
 				return;
@@ -704,7 +753,9 @@ public class MasterMapWindow extends Window {
 					if (store == null)
 						return;
 					int R = 1 << 20;
-					List<MapTileImage> tiles = store.loadGlobalTilesInRange(layer, -R, -R, R, R);
+					List<MapTileImage> tiles = browse
+						? store.loadSessionTilesInRange(sid, layer, -R, -R, R, R)
+						: store.loadGlobalTilesInRange(layer, -R, -R, R, R);
 					tileImgs.clear();
 					for (MapTileImage t : tiles) {
 						try {
@@ -739,8 +790,12 @@ public class MasterMapWindow extends Window {
 		// keep the user's current view; tile refreshes must not yank the camera
 	}
 
-	/** First-open default view: centre on the player (works anchored or not); else fit committed tiles. */
+	/** Default view: fit a browsed session's extent; else centre on the player; else fit committed tiles. */
 	private void initView() {
+		if (browsing()) {
+			if (!tileTex.isEmpty()) { fitTiles(); viewInit = true; }
+			return; // wait for the session's tiles to load
+		}
 		Coord pw = playerWorldGrid();
 		if (pw != null) {
 			viewCx = pw.x + 0.5; viewCy = pw.y + 0.5;
@@ -860,9 +915,7 @@ public class MasterMapWindow extends Window {
 			return;
 		activeLayer = layer;
 		viewInit = false;
-		tileImgs.clear();
-		tilesRequested = true;
-		refreshTiles();
+		// tilesKey is now stale -> requestTilesIfStale() reloads this layer's tiles next frame
 	}
 
 	private static boolean hit(Coord c, int x, int y, int w, int h) {

@@ -467,6 +467,54 @@ public final class SQLiteMasterMapStore implements MasterMapStore {
 	}
 
 	@Override
+	public synchronized List<SessionSummary> listSessions() {
+		List<SessionSummary> out = new ArrayList<SessionSummary>();
+		try (PreparedStatement ps = conn.prepareStatement(
+				"SELECT s.id, s.character_name, s.account_label, s.started_at, s.ended_at, s.anchor_status, " +
+				"(SELECT count(*) FROM observed_tiles o WHERE o.session_id=s.id) AS tiles " +
+				"FROM map_sessions s ORDER BY s.started_at DESC")) {
+			try (ResultSet rs = ps.executeQuery()) {
+				while (rs.next()) {
+					long ended = rs.getLong(5);
+					boolean wasEnded = !rs.wasNull();
+					String anchorStatus = rs.getString(6);
+					boolean anchored = anchorStatus != null && !"unanchored".equalsIgnoreCase(anchorStatus) && !"none".equalsIgnoreCase(anchorStatus);
+					out.add(new SessionSummary(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getLong(4),
+							wasEnded ? Long.valueOf(ended) : null, rs.getInt(7), anchored));
+				}
+			}
+		} catch (SQLException e) {
+			throw new RuntimeException("listSessions failed", e);
+		}
+		return out;
+	}
+
+	@Override
+	public synchronized List<MapTileImage> loadSessionTilesInRange(long sessionId, int layerId, int minX, int minY, int maxX, int maxY) {
+		List<MapTileImage> out = new ArrayList<MapTileImage>();
+		// Newest observation wins per session-grid coord (a coord may be re-observed within a session).
+		try (PreparedStatement ps = conn.prepareStatement(
+				"SELECT o.session_x, o.session_y, t.tile_data, o.anchor_confidence, MAX(o.last_seen_at) " +
+				"FROM observed_tiles o JOIN tile_images t ON t.sha256=o.image_sha256 " +
+				"WHERE o.session_id=? AND o.layer_id=? AND o.session_x BETWEEN ? AND ? AND o.session_y BETWEEN ? AND ? " +
+				"GROUP BY o.session_x, o.session_y")) {
+			ps.setLong(1, sessionId);
+			ps.setInt(2, layerId);
+			ps.setInt(3, minX);
+			ps.setInt(4, maxX);
+			ps.setInt(5, minY);
+			ps.setInt(6, maxY);
+			try (ResultSet rs = ps.executeQuery()) {
+				while (rs.next())
+					out.add(new MapTileImage(rs.getInt(1), rs.getInt(2), rs.getBytes(3), rs.getDouble(4)));
+			}
+		} catch (SQLException e) {
+			throw new RuntimeException("loadSessionTilesInRange failed", e);
+		}
+		return out;
+	}
+
+	@Override
 	public synchronized long recordAutoPoi(AutoPoiObservation o) {
 		try {
 			long t = o.observedAt;

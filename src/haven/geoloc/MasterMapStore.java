@@ -88,6 +88,15 @@ public interface MasterMapStore extends AutoCloseable {
 	/** Load committed global tiles on a layer whose Ferine coords fall in the inclusive range. */
 	List<MapTileImage> loadGlobalTilesInRange(int layerId, int minX, int minY, int maxX, int maxY);
 
+	/** List local sessions newest-first (for browsing without a global anchor). */
+	List<SessionSummary> listSessions();
+
+	/**
+	 * Load a session's locally observed tiles on a layer whose session-grid coords fall in the
+	 * inclusive range. The returned {@link MapTileImage} carries the session-grid coord (not Ferine).
+	 */
+	List<MapTileImage> loadSessionTilesInRange(long sessionId, int layerId, int minX, int minY, int maxX, int maxY);
+
 	/**
 	 * Record an Auto-POI observation (report §12): upsert the persistent POI by its stable key
 	 * (never gob.id) and append a raw observation row. Returns the POI's id. Identity merges by
