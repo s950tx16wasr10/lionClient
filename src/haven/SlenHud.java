@@ -61,6 +61,7 @@ public class SlenHud extends ConsoleHost implements DTarget, DropTarget, Console
 	Text lasterr;
 	long errtime;
 	OptWnd optwnd = null;
+	MasterMapWindow mapwnd = null;
 	static int dh;
 	public MiniMap mini;
 
@@ -486,6 +487,23 @@ public class SlenHud extends ConsoleHost implements DTarget, DropTarget, Console
 		}
 	}
 
+	private void toggleMasterMap() {
+		if (mapwnd != null) {
+			mapwnd.wdgmsg("close");
+		} else {
+			mapwnd = new MasterMapWindow(new Coord(60, 60), parent) {
+				public void wdgmsg(Widget sender, String msg, Object... args) {
+					if (msg.equals("close")) {
+						ui.destroy(this);
+						mapwnd = null;
+					} else {
+						super.wdgmsg(sender, msg, args);
+					}
+				}
+			};
+		}
+	}
+
 	public boolean globtype(char ch, KeyEvent ev) {
 		if (ch == ' ') {
 			vc.toggle();
@@ -504,6 +522,9 @@ public class SlenHud extends ConsoleHost implements DTarget, DropTarget, Console
 			 */
 		} else if (ch == 15) {
 			toggleopts();
+		} else if ((ev != null) && ev.isControlDown() && (ev.getKeyCode() == KeyEvent.VK_M)) {
+			toggleMasterMap();
+			return (true);
 		}
 		return (super.globtype(ch, ev));
 	}
