@@ -68,6 +68,25 @@ public class AutoPoiCatalogTest {
 	}
 
 	@Test
+	public void autoPoiDefaultsMapResourceToGroupAndTags() {
+		AutoPoiCatalog.Defaults mh = AutoPoiCatalog.defaultsFor("gfx/terobjs/mining/minehole", null);
+		assertEquals("mines", mh.groupSlug);
+		assertTrue(java.util.Arrays.asList(mh.tagSlugs).contains("cave"));
+		assertTrue(java.util.Arrays.asList(mh.tagSlugs).contains("entrance"));
+		assertTrue(java.util.Arrays.asList(mh.tagSlugs).contains("auto-detected"));
+
+		assertEquals("claims", AutoPoiCatalog.defaultsFor("gfx/terobjs/vclaim", null).groupSlug);
+		assertEquals("private", AutoPoiCatalog.defaultsFor("gfx/terobjs/hearth", null).groupSlug);
+		assertEquals("travel", AutoPoiCatalog.defaultsFor("gfx/terobjs/crossroads", null).groupSlug);
+		assertEquals("resources", AutoPoiCatalog.defaultsFor("gfx/terobjs/well", null).groupSlug);
+		assertTrue(java.util.Arrays.asList(AutoPoiCatalog.defaultsFor("gfx/terobjs/hearth", null).tagSlugs).contains("export-off"));
+
+		// layered-name match works; uncatalogued resources have no defaults.
+		assertEquals("resources", AutoPoiCatalog.defaultsFor(null, new String[] {"gfx/terobjs/well"}).groupSlug);
+		assertNull(AutoPoiCatalog.defaultsFor("gfx/kritter/rabbit", null));
+	}
+
+	@Test
 	public void keysAreStableAndLayerAndSpaceDistinct() {
 		String g = AutoPoiKeys.global(0, 500, 600, "gfx/terobjs/well", "well");
 		assertEquals(g, AutoPoiKeys.global(0, 500, 600, "gfx/terobjs/well", "well"));

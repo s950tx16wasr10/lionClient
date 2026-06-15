@@ -589,10 +589,80 @@ public final class SQLiteMasterMapStore implements MasterMapStore {
 				ps.setString(i++, o.source);
 				ps.executeUpdate();
 			}
+			applyAutoPoiDefaults(poiId, o.resourceName, o.allResourceNames);
 			return poiId;
 		} catch (SQLException e) {
 			throw new RuntimeException("recordAutoPoi failed", e);
 		}
+	}
+
+	/**
+	 * Assign an Auto-POI its catalog default group + tags (handoff §10), preserving user edits:
+	 * only {@code catalog_group_id} is set (never {@code user_group_id}) and tag rows are inserted
+	 * with {@code source='catalog'} via INSERT OR IGNORE, so user-applied tags and a user group
+	 * override are never touched. Best-effort — failures never break core POI recording.
+	 */
+	private void applyAutoPoiDefaults(long poiId, String resname, String allResnames) {
+		try {
+			AutoPoiCatalog.Defaults d = AutoPoiCatalog.defaultsFor(resname, splitResNames(allResnames));
+			if (d == null)
+				return;
+			if (d.groupSlug != null) {
+				Long gid = groupIdBySlug(d.groupSlug);
+				if (gid != null) {
+					try (PreparedStatement ps = conn.prepareStatement("UPDATE pois SET catalog_group_id=? WHERE id=?")) {
+						ps.setLong(1, gid);
+						ps.setLong(2, poiId);
+						ps.executeUpdate();
+					}
+				}
+			}
+			if (d.tagSlugs != null) {
+				for (String slug : d.tagSlugs) {
+					long tid = ensureTag(slug);
+					if (tid < 0)
+						continue;
+					try (PreparedStatement ps = conn.prepareStatement(
+							"INSERT OR IGNORE INTO poi_tags(poi_id, tag_id, source) VALUES(?,?, 'catalog')")) {
+						ps.setLong(1, poiId);
+						ps.setLong(2, tid);
+						ps.executeUpdate();
+					}
+				}
+			}
+		} catch (SQLException ignore) {
+			// best-effort: a defaults failure must never break core Auto-POI recording
+		}
+	}
+
+	private Long groupIdBySlug(String slug) throws SQLException {
+		try (PreparedStatement ps = conn.prepareStatement("SELECT id FROM map_groups WHERE slug=?")) {
+			ps.setString(1, slug);
+			try (ResultSet rs = ps.executeQuery()) {
+				return rs.next() ? Long.valueOf(rs.getLong(1)) : null;
+			}
+		}
+	}
+
+	/** Upsert a tag by slug (new tags are non-system; seeded system tags keep system_tag=1). */
+	private long ensureTag(String slug) throws SQLException {
+		try (PreparedStatement ps = conn.prepareStatement("INSERT OR IGNORE INTO map_tags(name, slug, system_tag) VALUES(?,?,0)")) {
+			ps.setString(1, slug);
+			ps.setString(2, slug);
+			ps.executeUpdate();
+		}
+		try (PreparedStatement ps = conn.prepareStatement("SELECT id FROM map_tags WHERE slug=?")) {
+			ps.setString(1, slug);
+			try (ResultSet rs = ps.executeQuery()) {
+				return rs.next() ? rs.getLong(1) : -1;
+			}
+		}
+	}
+
+	private static String[] splitResNames(String all) {
+		if (all == null || all.isEmpty())
+			return null;
+		return all.split("[,\\s]+");
 	}
 
 	private static void setIntOrNull(PreparedStatement ps, int idx, Integer v) throws SQLException {

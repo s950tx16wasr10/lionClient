@@ -49,7 +49,19 @@ public final class AutoPoiCatalog {
 		}
 	}
 
+	/** Default group slug + tag slugs an Auto-POI receives from the catalog (groups-tags handoff §10). */
+	public static final class Defaults {
+		public final String groupSlug;
+		public final String[] tagSlugs;
+
+		Defaults(String groupSlug, String... tagSlugs) {
+			this.groupSlug = groupSlug;
+			this.tagSlugs = tagSlugs;
+		}
+	}
+
 	private static final Map<String, Entry> BY_RESOURCE;
+	private static final Map<String, Defaults> DEFAULTS_BY_RESOURCE;
 
 	static {
 		Map<String, Entry> m = new LinkedHashMap<String, Entry>();
@@ -79,6 +91,28 @@ public final class AutoPoiCatalog {
 		put(m, "vstand", "Village Banner", "gfx/terobjs/vstand", CLAIM_OBJECT, PRIVATE, false, true);
 
 		BY_RESOURCE = Collections.unmodifiableMap(m);
+
+		// Default group + tags per resource (groups-tags handoff §10). User edits override these
+		// (catalog_group_id vs user_group_id; poi_tags rows carry source='catalog').
+		Map<String, Defaults> d = new LinkedHashMap<String, Defaults>();
+		d.put("gfx/terobjs/mining/minehole", new Defaults("mines", "mine", "cave", "entrance", "auto-detected"));
+		d.put("gfx/terobjs/mining/ladder", new Defaults("mines", "ladder", "cave-level-link", "auto-detected"));
+		d.put("gfx/terobjs/mining/minesupport", new Defaults("mines", "mine-support", "auto-detected"));
+		d.put("gfx/terobjs/ridges/cavein-n", new Defaults("caves", "cave", "entrance", "auto-detected"));
+		d.put("gfx/terobjs/ridges/cavein-w", new Defaults("caves", "cave", "entrance", "auto-detected"));
+		d.put("gfx/terobjs/ridges/caveout-n", new Defaults("caves", "cave", "exit", "auto-detected"));
+		d.put("gfx/terobjs/ridges/caveout-w", new Defaults("caves", "cave", "exit", "auto-detected"));
+		d.put("gfx/terobjs/crossroads", new Defaults("travel", "crossroads", "travel-node", "auto-detected"));
+		d.put("gfx/terobjs/items/roadsign", new Defaults("travel", "roadsign", "travel-node", "unresolved", "auto-detected"));
+		d.put("gfx/terobjs/vclaim", new Defaults("claims", "village", "claim-object", "private", "export-off", "auto-detected"));
+		d.put("gfx/terobjs/vstand", new Defaults("claims", "village", "claim-object", "private", "export-off", "auto-detected"));
+		d.put("gfx/terobjs/cstatue", new Defaults("claims", "village", "claim-object", "private", "export-off", "auto-detected"));
+		d.put("gfx/terobjs/claim", new Defaults("claims", "own", "claim-object", "private", "export-off", "auto-detected"));
+		d.put("gfx/terobjs/hearth", new Defaults("private", "hearth", "private", "export-off", "auto-detected"));
+		d.put("gfx/terobjs/hearth-play", new Defaults("private", "hearth", "private", "export-off", "auto-detected"));
+		d.put("gfx/terobjs/well", new Defaults("resources", "well", "auto-detected"));
+		d.put("gfx/terobjs/runestone", new Defaults("resources", "runestone", "auto-detected"));
+		DEFAULTS_BY_RESOURCE = Collections.unmodifiableMap(d);
 	}
 
 	private AutoPoiCatalog() {
@@ -118,6 +152,34 @@ public final class AutoPoiCatalog {
 	public static Entry matchAutoDetect(String resname, String[] resnames) {
 		Entry e = match(resname, resnames);
 		return (e != null && e.autoDetectDefault) ? e : null;
+	}
+
+	/**
+	 * Default group + tags for an Auto-POI (handoff §10). Matches the explicit per-resource table
+	 * first (primary then layered resource names), else derives a sensible default from the entry's
+	 * subsystem. Null only when the resource is not catalogued at all.
+	 */
+	public static Defaults defaultsFor(String resname, String[] resnames) {
+		if (resname != null) {
+			Defaults d = DEFAULTS_BY_RESOURCE.get(resname);
+			if (d != null)
+				return d;
+		}
+		if (resnames != null) {
+			for (String r : resnames) {
+				Defaults d = DEFAULTS_BY_RESOURCE.get(r);
+				if (d != null)
+					return d;
+			}
+		}
+		Entry e = match(resname, resnames);
+		if (e == null)
+			return null;
+		if (TRAVEL_NODE.equals(e.subsystem))
+			return new Defaults("travel", "travel-node", "auto-detected");
+		if (CLAIM_OBJECT.equals(e.subsystem))
+			return new Defaults("claims", "claim-object", "auto-detected");
+		return new Defaults("resources", "auto-detected");
 	}
 
 	/** Number of catalogued resources (for tests). */

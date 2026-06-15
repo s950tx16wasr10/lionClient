@@ -119,6 +119,44 @@ public class AutoPoiStoreTest {
 		}
 	}
 
+	@Test
+	public void autoPoiReceivesCatalogGroupAndTagsPreservingUserOverride() throws Exception {
+		long id;
+		try (SQLiteMasterMapStore store = new SQLiteMasterMapStore(dbFile)) {
+			store.startSession("a", "b");
+			String key = AutoPoiKeys.global(0, 7, 8, "gfx/terobjs/well", "well");
+			id = store.recordAutoPoi(obs(key, 7, 8, "gfx/terobjs/well", "well", true, "public", 0.7, 1000));
+		}
+		try (Connection c = open(); Statement st = c.createStatement()) {
+			// catalog_group_id resolved to the 'resources' group; user_group_id left untouched.
+			try (ResultSet rs = st.executeQuery(
+					"SELECT (SELECT slug FROM map_groups WHERE id=p.catalog_group_id), p.user_group_id FROM pois p WHERE p.id=" + id)) {
+				rs.next();
+				assertEquals("resources", rs.getString(1));
+				rs.getLong(2);
+				org.junit.Assert.assertTrue("user_group_id stays null", rs.wasNull());
+			}
+			// catalog tags applied with source='catalog' (well, auto-detected).
+			try (ResultSet rs = st.executeQuery(
+					"SELECT count(*) FROM poi_tags pt JOIN map_tags t ON t.id=pt.tag_id " +
+					"WHERE pt.poi_id=" + id + " AND pt.source='catalog' AND t.slug IN ('well','auto-detected')")) {
+				rs.next();
+				assertEquals(2, rs.getInt(1));
+			}
+		}
+		// Re-observation must not duplicate tag rows (idempotent INSERT OR IGNORE).
+		try (SQLiteMasterMapStore store = new SQLiteMasterMapStore(dbFile)) {
+			store.startSession("a", "b");
+			String key = AutoPoiKeys.global(0, 7, 8, "gfx/terobjs/well", "well");
+			store.recordAutoPoi(obs(key, 7, 8, "gfx/terobjs/well", "well", true, "public", 0.7, 2000));
+		}
+		try (Connection c = open(); Statement st = c.createStatement();
+		     ResultSet rs = st.executeQuery("SELECT count(*) FROM poi_tags WHERE poi_id=" + id)) {
+			rs.next();
+			assertEquals(2, rs.getInt(1));
+		}
+	}
+
 	private Connection open() throws Exception {
 		return DriverManager.getConnection("jdbc:sqlite:" + dbFile.getAbsolutePath());
 	}
