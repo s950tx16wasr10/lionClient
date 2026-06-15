@@ -1,5 +1,6 @@
 package haven;
 
+import haven.geoloc.AutoPoiObservation;
 import haven.geoloc.BlueMaskPreprocessor;
 import haven.geoloc.Geoloc;
 import haven.geoloc.MapLayer;
@@ -426,6 +427,36 @@ public final class GeolocManager {
 			currentSegmentId = store.startSegment(mapSessionId, segmentIndex, newLayer, startReason);
 			store.setSessionActiveSegment(mapSessionId, currentSegmentId);
 			store.setSessionAnchor(mapSessionId, "unanchored", null, null, 0.0, null, false);
+		}
+	}
+
+	/**
+	 * Persist a batch of Auto-POI observations (report §12). Builds run on the scan thread; this
+	 * hands the batch to the worker, which ensures the map session exists and stamps the session
+	 * id before each row is recorded. Exception-safe and a no-op when mapping is off/unavailable.
+	 */
+	public void recordAutoPois(final List<AutoPoiObservation> batch) {
+		try {
+			if (batch == null || batch.isEmpty() || !Config.localMapping || !MasterMap.instance().available())
+				return;
+			MasterMap.instance().submit(new Runnable() {
+				public void run() {
+					if (!ensureSession())
+						return;
+					MasterMapStore store = MasterMap.instance().store();
+					if (store == null)
+						return;
+					for (AutoPoiObservation o : batch) {
+						o.sessionId = mapSessionId;
+						try {
+							store.recordAutoPoi(o);
+						} catch (Throwable t) {
+							// skip a single bad observation; never fail the batch
+						}
+					}
+				}
+			});
+		} catch (Throwable t) {
 		}
 	}
 

@@ -15,6 +15,7 @@ public final class ClientSessionContext {
 	private final long id;
 	private final SessionData data;
 	private GeolocManager geoloc;
+	private AutoPoiObserver autoPoi;
 
 	ClientSessionContext(SessionData data) {
 		this.id = nextId.getAndIncrement();
@@ -50,6 +51,13 @@ public final class ClientSessionContext {
 		if (geoloc == null)
 			geoloc = new GeolocManager(this);
 		return geoloc;
+	}
+
+	/** Per-session Auto-POI scanner (lazily created). */
+	public synchronized AutoPoiObserver autoPoi() {
+		if (autoPoi == null)
+			autoPoi = new AutoPoiObserver(this);
+		return autoPoi;
 	}
 
 	/** End this session's master-map session, if one was started. */

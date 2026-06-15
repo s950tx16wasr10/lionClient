@@ -1639,6 +1639,13 @@ public class MapView extends Widget implements DTarget, Console.Directory {
 	}
 
 	public void draw(GOut og) {
+		// Master map (Phase 6): throttled Auto-POI scan of live gobs (enqueue-only; safe).
+		try {
+			if (ui != null && ui.sessionCtx != null)
+				ui.sessionCtx.autoPoi().maybeScan(glob);
+		} catch (Throwable t) {
+			// never disturb rendering
+		}
 		if (moveto != null) {
 			wdgmsg("click", moveto, moveto, 1, 0);
 			moveto = null;

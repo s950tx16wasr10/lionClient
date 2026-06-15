@@ -80,6 +80,13 @@ public interface MasterMapStore extends AutoCloseable {
 	/** Load committed global tiles on a layer whose Ferine coords fall in the inclusive range. */
 	List<MapTileImage> loadGlobalTilesInRange(int layerId, int minX, int minY, int maxX, int maxY);
 
+	/**
+	 * Record an Auto-POI observation (report §12): upsert the persistent POI by its stable key
+	 * (never gob.id) and append a raw observation row. Returns the POI's id. Identity merges by
+	 * key; a coord that was unanchored and later anchors fills the Ferine coords in place.
+	 */
+	long recordAutoPoi(AutoPoiObservation obs);
+
 	String getMetadata(String key);
 
 	@Override

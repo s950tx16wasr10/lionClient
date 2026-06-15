@@ -427,6 +427,91 @@ public final class SQLiteMasterMapStore implements MasterMapStore {
 	}
 
 	@Override
+	public synchronized long recordAutoPoi(AutoPoiObservation o) {
+		try {
+			long t = o.observedAt;
+			try (PreparedStatement ps = conn.prepareStatement(
+					"INSERT INTO pois(stable_key, catalog_id, resource_name, display_name, layer_id, ferine_x, ferine_y, " +
+					"local_island_id, island_x, island_y, segment_id, segment_x, segment_y, first_seen_at, last_seen_at, " +
+					"last_seen_session_id, last_seen_segment_id, confidence, status, privacy_class, exportable, source) " +
+					"VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'observed', ?, ?, ?) " +
+					"ON CONFLICT(stable_key) DO UPDATE SET " +
+					"last_seen_at=excluded.last_seen_at, last_seen_session_id=excluded.last_seen_session_id, " +
+					"last_seen_segment_id=excluded.last_seen_segment_id, " +
+					"confidence=max(pois.confidence, excluded.confidence), status='observed', " +
+					"ferine_x=COALESCE(pois.ferine_x, excluded.ferine_x), ferine_y=COALESCE(pois.ferine_y, excluded.ferine_y), " +
+					"local_island_id=COALESCE(pois.local_island_id, excluded.local_island_id), " +
+					"island_x=COALESCE(pois.island_x, excluded.island_x), island_y=COALESCE(pois.island_y, excluded.island_y)")) {
+				int i = 1;
+				ps.setString(i++, o.stableKey);
+				ps.setString(i++, o.catalogId);
+				ps.setString(i++, o.resourceName);
+				ps.setString(i++, o.displayName);
+				ps.setInt(i++, o.layerId);
+				setIntOrNull(ps, i++, o.ferineX);
+				setIntOrNull(ps, i++, o.ferineY);
+				setIntOrNull(ps, i++, o.islandId);
+				setIntOrNull(ps, i++, o.islandX);
+				setIntOrNull(ps, i++, o.islandY);
+				if (o.segmentId < 0) ps.setNull(i++, java.sql.Types.INTEGER); else ps.setLong(i++, o.segmentId);
+				ps.setInt(i++, o.segX);
+				ps.setInt(i++, o.segY);
+				ps.setLong(i++, t);
+				ps.setLong(i++, t);
+				ps.setLong(i++, o.sessionId);
+				if (o.segmentId < 0) ps.setNull(i++, java.sql.Types.INTEGER); else ps.setLong(i++, o.segmentId);
+				ps.setDouble(i++, o.confidence);
+				ps.setString(i++, o.privacyClass);
+				ps.setInt(i++, o.exportable ? 1 : 0);
+				ps.setString(i++, o.source);
+				ps.executeUpdate();
+			}
+			long poiId;
+			try (PreparedStatement ps = conn.prepareStatement("SELECT id FROM pois WHERE stable_key=?")) {
+				ps.setString(1, o.stableKey);
+				try (ResultSet rs = ps.executeQuery()) {
+					poiId = rs.next() ? rs.getLong(1) : -1;
+				}
+			}
+			try (PreparedStatement ps = conn.prepareStatement(
+					"INSERT INTO poi_observations(poi_id, session_id, segment_id, layer_id, resource_name, all_resource_names, " +
+					"tooltip, local_x, local_y, island_id, island_x, island_y, ferine_x, ferine_y, neg_bc_x, neg_bc_y, " +
+					"neg_bs_x, neg_bs_y, observed_at, confidence, source) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")) {
+				int i = 1;
+				ps.setLong(i++, poiId);
+				ps.setLong(i++, o.sessionId);
+				if (o.segmentId < 0) ps.setNull(i++, java.sql.Types.INTEGER); else ps.setLong(i++, o.segmentId);
+				ps.setInt(i++, o.layerId);
+				ps.setString(i++, o.resourceName);
+				ps.setString(i++, o.allResourceNames);
+				ps.setString(i++, o.tooltip);
+				ps.setInt(i++, o.segX);
+				ps.setInt(i++, o.segY);
+				setIntOrNull(ps, i++, o.islandId);
+				setIntOrNull(ps, i++, o.islandX);
+				setIntOrNull(ps, i++, o.islandY);
+				setIntOrNull(ps, i++, o.ferineX);
+				setIntOrNull(ps, i++, o.ferineY);
+				setIntOrNull(ps, i++, o.negBcX);
+				setIntOrNull(ps, i++, o.negBcY);
+				setIntOrNull(ps, i++, o.negBsX);
+				setIntOrNull(ps, i++, o.negBsY);
+				ps.setLong(i++, t);
+				ps.setDouble(i++, o.confidence);
+				ps.setString(i++, o.source);
+				ps.executeUpdate();
+			}
+			return poiId;
+		} catch (SQLException e) {
+			throw new RuntimeException("recordAutoPoi failed", e);
+		}
+	}
+
+	private static void setIntOrNull(PreparedStatement ps, int idx, Integer v) throws SQLException {
+		if (v == null) ps.setNull(idx, java.sql.Types.INTEGER); else ps.setInt(idx, v.intValue());
+	}
+
+	@Override
 	public synchronized String getMetadata(String key) {
 		try (PreparedStatement ps = conn.prepareStatement("SELECT value FROM metadata WHERE key=?")) {
 			ps.setString(1, key);
