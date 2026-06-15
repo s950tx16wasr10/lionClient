@@ -201,6 +201,7 @@
       <arg value="haven.geoloc.MapLayerTest" />
       <arg value="haven.geoloc.SegmentDiscontinuityTest" />
       <arg value="haven.geoloc.MapSegmentStoreTest" />
+      <arg value="haven.geoloc.AutoPoiCatalogTest" />
       <arg value="haven.geoloc.SQLiteSchemaMigratorTest" />
     </java>
   </target>

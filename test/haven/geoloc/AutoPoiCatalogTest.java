@@ -1,0 +1,78 @@
+package haven.geoloc;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+import org.junit.Test;
+
+/** Tests for the Auto-POI catalog and key builders (report §12–13). */
+public class AutoPoiCatalogTest {
+	@Test
+	public void matchesPrimaryResource() {
+		AutoPoiCatalog.Entry e = AutoPoiCatalog.match("gfx/terobjs/mining/minehole", null);
+		assertNotNull(e);
+		assertEquals("minehole", e.catalogId);
+		assertEquals(AutoPoiCatalog.AUTO_POI, e.subsystem);
+		assertEquals(AutoPoiCatalog.PUBLIC, e.privacyClass);
+		assertTrue(e.autoDetectDefault);
+		assertTrue(e.exportableDefault);
+	}
+
+	@Test
+	public void matchesLayeredResourceName() {
+		AutoPoiCatalog.Entry e = AutoPoiCatalog.match("gfx/borka/body", new String[] {"gfx/terobjs/well"});
+		assertNotNull(e);
+		assertEquals("well", e.catalogId);
+	}
+
+	@Test
+	public void privateResourcesDetectedButNotExportable() {
+		String[] priv = {"gfx/terobjs/hearth", "gfx/terobjs/hearth-play", "gfx/terobjs/claim",
+			"gfx/terobjs/vclaim", "gfx/terobjs/cstatue", "gfx/terobjs/vstand"};
+		for (String res : priv) {
+			AutoPoiCatalog.Entry e = AutoPoiCatalog.byResource(res);
+			assertNotNull(res, e);
+			assertTrue(res + " should be private", e.isPrivate());
+			assertFalse(res + " should not export by default", e.exportableDefault);
+			assertTrue(res + " should be detected by default", e.autoDetectDefault);
+		}
+	}
+
+	@Test
+	public void roadsignIsProbeGatedOff() {
+		AutoPoiCatalog.Entry e = AutoPoiCatalog.byResource("gfx/terobjs/items/roadsign");
+		assertNotNull(e);
+		assertEquals(AutoPoiCatalog.TRAVEL_NODE, e.subsystem);
+		assertFalse("roadsign auto-detect is B6-gated", e.autoDetectDefault);
+		assertNull(AutoPoiCatalog.matchAutoDetect("gfx/terobjs/items/roadsign", null));
+	}
+
+	@Test
+	public void deprecatedCharterStoneAbsent() {
+		assertNull(AutoPoiCatalog.byResource("gfx/terobjs/cstone"));
+	}
+
+	@Test
+	public void milestoneNotHardcoded() {
+		assertNull(AutoPoiCatalog.byResource("gfx/terobjs/milestone"));
+	}
+
+	@Test
+	public void noMatchReturnsNull() {
+		assertNull(AutoPoiCatalog.match("gfx/borka/body", new String[] {"gfx/kritter/rabbit"}));
+		assertNull(AutoPoiCatalog.match(null, null));
+	}
+
+	@Test
+	public void keysAreStableAndLayerAndSpaceDistinct() {
+		String g = AutoPoiKeys.global(0, 500, 600, "gfx/terobjs/well", "well");
+		assertEquals(g, AutoPoiKeys.global(0, 500, 600, "gfx/terobjs/well", "well"));
+		assertNotEquals(g, AutoPoiKeys.global(1, 500, 600, "gfx/terobjs/well", "well")); // layer distinct
+		assertNotEquals(g, AutoPoiKeys.global(0, 501, 600, "gfx/terobjs/well", "well")); // coord distinct
+		assertNotEquals(AutoPoiKeys.island(3, 0, 1, 2, "r", "c"), AutoPoiKeys.segment(3, 0, 1, 2, "r", "c"));
+	}
+}

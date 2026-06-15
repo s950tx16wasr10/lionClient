@@ -1,0 +1,127 @@
+package haven.geoloc;
+
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/**
+ * Catalog of world objects the Auto-POI system recognises (master-map report §12–13). Maps a
+ * Seatribe resource name to its display name, owning subsystem, and privacy/export/auto-detect
+ * defaults. Detection is resource-driven (never wiki-driven, report §12.5).
+ *
+ * <p>Notes from the recon/handoff: Charter Stone ({@code gfx/terobjs/cstone}) is DEPRECATED and
+ * deliberately absent. "Milestone" is a real gameplay concept but its client resource is
+ * unresolved, so it is NOT hardcoded here (report §0.11/§13.2); {@code gfx/terobjs/items/roadsign}
+ * is the known road/travel-node resource and is included but auto-detect-off pending the B6 probe.
+ */
+public final class AutoPoiCatalog {
+	// Subsystem owners (report §13.1).
+	public static final String AUTO_POI = "auto_poi";
+	public static final String TRAVEL_NODE = "travel_node";
+	public static final String CLAIM_OBJECT = "claim_object";
+
+	public static final String PUBLIC = "public";
+	public static final String PRIVATE = "private";
+
+	/** One catalog entry. Immutable. */
+	public static final class Entry {
+		public final String catalogId;
+		public final String displayName;
+		public final String resourceName;
+		public final String subsystem;
+		public final String privacyClass;
+		public final boolean exportableDefault;
+		public final boolean autoDetectDefault;
+
+		Entry(String catalogId, String displayName, String resourceName, String subsystem,
+		      String privacyClass, boolean exportableDefault, boolean autoDetectDefault) {
+			this.catalogId = catalogId;
+			this.displayName = displayName;
+			this.resourceName = resourceName;
+			this.subsystem = subsystem;
+			this.privacyClass = privacyClass;
+			this.exportableDefault = exportableDefault;
+			this.autoDetectDefault = autoDetectDefault;
+		}
+
+		public boolean isPrivate() {
+			return PRIVATE.equals(privacyClass);
+		}
+	}
+
+	private static final Map<String, Entry> BY_RESOURCE;
+
+	static {
+		Map<String, Entry> m = new LinkedHashMap<String, Entry>();
+		// --- Public, auto-detected by default, exportable (report §12.8 first-enabled set). ---
+		put(m, "minehole", "Mine Hole", "gfx/terobjs/mining/minehole", AUTO_POI, PUBLIC, true, true);
+		put(m, "ladder", "Ladder", "gfx/terobjs/mining/ladder", AUTO_POI, PUBLIC, true, true);
+		put(m, "cavein_n", "Cave Entrance (N)", "gfx/terobjs/ridges/cavein-n", AUTO_POI, PUBLIC, true, true);
+		put(m, "cavein_w", "Cave Entrance (W)", "gfx/terobjs/ridges/cavein-w", AUTO_POI, PUBLIC, true, true);
+		put(m, "caveout_n", "Cave Exit (N)", "gfx/terobjs/ridges/caveout-n", AUTO_POI, PUBLIC, true, true);
+		put(m, "caveout_w", "Cave Exit (W)", "gfx/terobjs/ridges/caveout-w", AUTO_POI, PUBLIC, true, true);
+		put(m, "runestone", "Runestone", "gfx/terobjs/runestone", AUTO_POI, PUBLIC, true, true);
+		put(m, "well", "Well", "gfx/terobjs/well", AUTO_POI, PUBLIC, true, true);
+		// Crossroads: travel node + POI; public but village-sensitive — export cautiously (kept on).
+		put(m, "crossroads", "Crossroads", "gfx/terobjs/crossroads", TRAVEL_NODE, PUBLIC, true, true);
+
+		// --- Public but off by default (utility / probe-gated). ---
+		put(m, "minesupport", "Mine Support", "gfx/terobjs/mining/minesupport", AUTO_POI, PUBLIC, false, false);
+		put(m, "roadsign", "Roadsign", "gfx/terobjs/items/roadsign", TRAVEL_NODE, PUBLIC, true, false); // B6 probe
+		put(m, "sign", "Sign", "gfx/arch/sign", AUTO_POI, PUBLIC, false, false);
+
+		// --- Private-sensitive: detect on, export OFF by default (report §12.9). ---
+		put(m, "hearth", "Hearth", "gfx/terobjs/hearth", AUTO_POI, PRIVATE, false, true);
+		put(m, "hearth_play", "Hearth (active)", "gfx/terobjs/hearth-play", AUTO_POI, PRIVATE, false, true);
+		put(m, "claim", "Personal Claim", "gfx/terobjs/claim", CLAIM_OBJECT, PRIVATE, false, true);
+		put(m, "vclaim", "Village Idol", "gfx/terobjs/vclaim", CLAIM_OBJECT, PRIVATE, false, true);
+		put(m, "cstatue", "City Statue", "gfx/terobjs/cstatue", CLAIM_OBJECT, PRIVATE, false, true);
+		put(m, "vstand", "Village Banner", "gfx/terobjs/vstand", CLAIM_OBJECT, PRIVATE, false, true);
+
+		BY_RESOURCE = Collections.unmodifiableMap(m);
+	}
+
+	private AutoPoiCatalog() {
+	}
+
+	private static void put(Map<String, Entry> m, String id, String name, String res, String subsystem,
+	                        String privacy, boolean exportable, boolean autoDetect) {
+		m.put(res, new Entry(id, name, res, subsystem, privacy, exportable, autoDetect));
+	}
+
+	/** Exact catalog entry for a resource name, or null. */
+	public static Entry byResource(String resourceName) {
+		return (resourceName == null) ? null : BY_RESOURCE.get(resourceName);
+	}
+
+	/**
+	 * Match a gob by its primary resource name first, then any layered resource name (report
+	 * §1.5/§12.5 — unlike the highlight render path, Auto-POI may match layered resources).
+	 * Returns the catalog entry or null. Does not consider the auto-detect default; use
+	 * {@link #matchAutoDetect} for the default-on scan.
+	 */
+	public static Entry match(String resname, String[] resnames) {
+		Entry e = byResource(resname);
+		if (e != null)
+			return e;
+		if (resnames != null) {
+			for (String r : resnames) {
+				e = byResource(r);
+				if (e != null)
+					return e;
+			}
+		}
+		return null;
+	}
+
+	/** As {@link #match}, but only returns entries that are auto-detected by default. */
+	public static Entry matchAutoDetect(String resname, String[] resnames) {
+		Entry e = match(resname, resnames);
+		return (e != null && e.autoDetectDefault) ? e : null;
+	}
+
+	/** Number of catalogued resources (for tests). */
+	public static int size() {
+		return BY_RESOURCE.size();
+	}
+}
