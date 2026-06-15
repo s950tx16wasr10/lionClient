@@ -74,9 +74,10 @@ public class MasterMapWindow extends Window {
 	private int tileSize = 100;
 	private final Map<Long, BufferedImage> tileImgs = new ConcurrentHashMap<Long, BufferedImage>();
 	private final Map<Long, Tex> tileTex = new HashMap<Long, Tex>();
-	// live grids straight off the minimap (same flat-colour source the in-game minimap draws),
-	// keyed by the backing image identity so we upload each grid texture at most once.
-	private final Map<BufferedImage, Tex> liveTex = new java.util.WeakHashMap<BufferedImage, Tex>();
+	private final Map<Long, String> tileMnms = new ConcurrentHashMap<Long, String>(); // key -> grid hash, for detailed lookup
+	// live grids: detailed server-rendered terrain tiles pulled straight from the minimap's own
+	// cache (MiniMap.getViewerGridTex) — same DETAILED source the in-game minimap draws; shared
+	// Tex objects, never disposed here. The DB still stores the simplified tiles for fingerprinting.
 	private int liveDrawn = 0;
 	// map viewport clip rect (client space), set at the top of drawCanvas; every canvas
 	// primitive is clamped to this so nothing bleeds across the rest of the game (GOut has no
@@ -225,6 +226,12 @@ public class MasterMapWindow extends Window {
 		cvline(g, x + w, y, h);
 	}
 
+	/** The detailed server-rendered terrain tile for a stored tile if it has loaded, else the flat DB tile. */
+	private Tex bestTileTex(long key, Tex flat) {
+		Tex det = MiniMap.detailedTexByMnm(tileMnms.get(key));
+		return (det != null) ? det : flat;
+	}
+
 	/** Blit one grid texture scaled to {@code ts}px at client (sx,sy), clipped to the viewport. */
 	private void ctile(GOut mg, Tex t, int sx, int sy, int ts) {
 		if (t == null || ts <= 0)
@@ -289,7 +296,7 @@ public class MasterMapWindow extends Window {
 			r.add(new String[] {"H", "Current Place"});
 			r.add(new String[] {"KV", "Anchor", anchored() ? "geoloc.dat" : "Local-only"});
 			r.add(new String[] {"KV", "Layer", (geo != null) ? MapLayer.name(geo.currentLayer()) : MapLayer.name(activeLayer)});
-			r.add(new String[] {"KV", "Ferine", pf == null ? "" : (pf.x + ", " + pf.y)});
+			r.add(new String[] {"KV", "Global", pf == null ? "" : (pf.x + ", " + pf.y)});
 			r.add(new String[] {"KV", "Committed tiles", String.valueOf(tileTex.size())});
 			r.add(new String[] {"H", "Current Segment"});
 			r.add(new String[] {"KV", "Character", chr});
@@ -559,7 +566,7 @@ public class MasterMapWindow extends Window {
 			for (Map.Entry<Long, Tex> e : tileTex.entrySet()) {
 				long key = e.getKey();
 				int fx = (int) (key >> 32), fy = (int) key;
-				ctile(mg, e.getValue(), (int) Math.round(cxs + (fx - viewCx) * tz), (int) Math.round(cys + (fy - viewCy) * tz), ts);
+				ctile(mg, bestTileTex(key, e.getValue()), (int) Math.round(cxs + (fx - viewCx) * tz), (int) Math.round(cys + (fy - viewCy) * tz), ts);
 				drawn++;
 			}
 		} else {
@@ -568,7 +575,7 @@ public class MasterMapWindow extends Window {
 				for (Map.Entry<Long, Tex> e : tileTex.entrySet()) {
 					long key = e.getKey();
 					int fx = (int) (key >> 32), fy = (int) key;
-					ctile(mg, e.getValue(), (int) Math.round(cxs + (fx - viewCx) * tz), (int) Math.round(cys + (fy - viewCy) * tz), ts);
+					ctile(mg, bestTileTex(key, e.getValue()), (int) Math.round(cxs + (fx - viewCx) * tz), (int) Math.round(cys + (fy - viewCy) * tz), ts);
 					drawn++;
 				}
 			}
@@ -614,7 +621,7 @@ public class MasterMapWindow extends Window {
 		// plaques
 		String posPlaque = browse
 			? ("Session #" + browseSessionId + "  |  " + lname)
-			: ((anch ? "Ferine " : "Local ") + (pw == null ? "--, --" : (pw.x + ", " + pw.y)) + "  |  " + lname);
+			: ((anch ? "Global " : "Local ") + (pw == null ? "--, --" : (pw.x + ", " + pw.y)) + "  |  " + lname);
 		plaque(g, mapX + 10, bodyY + bodyH - 32, 280, 22, posPlaque);
 		plaque(g, mapX + mapW - 128, bodyY + bodyH - 32, 118, 22, "Zoom " + (int) Math.round(zoom * 100) + "%");
 	}
@@ -643,20 +650,13 @@ public class MasterMapWindow extends Window {
 			Coord pc = m.getPlayerGridCoord();
 			if (pc == null)
 				return (0);
-			if (liveTex.size() > 512) {
-				for (Tex t : liveTex.values())
-					if (t instanceof TexI) ((TexI) t).dispose();
-				liveTex.clear();
-			}
 			int rad = Math.min(48, (int) Math.ceil(Math.max(vw, vh) / (2.0 * tz)) + 2);
 			for (int dy = -rad; dy <= rad; dy++) {
 				for (int dx = -rad; dx <= rad; dx++) {
 					Coord cg = pc.add(dx, dy);
-					BufferedImage img = m.getGridTile(cg);
-					if (img == null)
+					Tex t = m.getViewerGridTex(cg); // detailed terrain (flat fallback); shared/cached, do not dispose
+					if (t == null)
 						continue;
-					Tex t = liveTex.get(img);
-					if (t == null) { t = new TexI(img); liveTex.put(img, t); }
 					Coord w = (anch && geo != null) ? geo.sessionTileToFerine(cg) : cg;
 					int sx = (int) Math.round(cxs + (w.x - viewCx) * tz);
 					int sy = (int) Math.round(cys + (w.y - viewCy) * tz);
@@ -740,7 +740,7 @@ public class MasterMapWindow extends Window {
 		MasterMapTheme.divider(g, rightX + 8, bodyY + INSP_HEADER_H, rightW - 16);
 		// metadata ledger (handoff §4.1: Label/Group/Tags/Layer/Location/Privacy/Source)
 		int x = rightX + 8, w = rightW - 16, y = bodyY + INSP_HEADER_H + 8;
-		String frame = selBrowse ? ("Session #" + browseSessionId) : (anchored() ? "Ferine" : "Local");
+		String frame = selBrowse ? ("Session #" + browseSessionId) : (anchored() ? "Global" : "Local");
 		String source = selHasTile ? (selBrowse ? "Session observation" : "Committed global")
 		                           : (liveAvailable() ? "Live (uncommitted)" : "Not mapped");
 		String[][] kv = {
@@ -959,11 +959,16 @@ public class MasterMapWindow extends Window {
 						? store.loadSessionTilesInRange(sid, layer, -R, -R, R, R)
 						: store.loadGlobalTilesInRange(layer, -R, -R, R, R);
 					tileImgs.clear();
+					tileMnms.clear();
 					for (MapTileImage t : tiles) {
 						try {
 							BufferedImage img = ImageIO.read(new ByteArrayInputStream(t.png));
-							if (img != null)
-								tileImgs.put(((long) t.ferineX << 32) | (t.ferineY & 0xFFFFFFFFL), img);
+							if (img != null) {
+								long key = ((long) t.ferineX << 32) | (t.ferineY & 0xFFFFFFFFL);
+								tileImgs.put(key, img);
+								if (t.mnm != null && !t.mnm.isEmpty())
+									tileMnms.put(key, t.mnm);
+							}
 						} catch (Throwable ignore) {
 						}
 					}

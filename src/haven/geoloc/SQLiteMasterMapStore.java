@@ -447,9 +447,10 @@ public final class SQLiteMasterMapStore implements MasterMapStore {
 	public synchronized List<MapTileImage> loadGlobalTilesInRange(int layerId, int minX, int minY, int maxX, int maxY) {
 		List<MapTileImage> out = new ArrayList<MapTileImage>();
 		try (PreparedStatement ps = conn.prepareStatement(
-				"SELECT g.ferine_x, g.ferine_y, t.tile_data, r.confidence FROM global_tiles g " +
+				"SELECT g.ferine_x, g.ferine_y, t.tile_data, r.confidence, o.grid_name FROM global_tiles g " +
 				"JOIN global_tile_revisions r ON r.id=g.selected_revision_id " +
 				"JOIN tile_images t ON t.sha256=r.image_sha256 " +
+				"LEFT JOIN observed_tiles o ON o.id=r.source_observed_tile_id " +
 				"WHERE g.layer_id=? AND g.ferine_x BETWEEN ? AND ? AND g.ferine_y BETWEEN ? AND ?")) {
 			ps.setInt(1, layerId);
 			ps.setInt(2, minX);
@@ -458,7 +459,7 @@ public final class SQLiteMasterMapStore implements MasterMapStore {
 			ps.setInt(5, maxY);
 			try (ResultSet rs = ps.executeQuery()) {
 				while (rs.next())
-					out.add(new MapTileImage(rs.getInt(1), rs.getInt(2), rs.getBytes(3), rs.getDouble(4)));
+					out.add(new MapTileImage(rs.getInt(1), rs.getInt(2), rs.getBytes(3), rs.getDouble(4), rs.getString(5)));
 			}
 		} catch (SQLException e) {
 			throw new RuntimeException("loadGlobalTilesInRange failed", e);
@@ -524,7 +525,7 @@ public final class SQLiteMasterMapStore implements MasterMapStore {
 		List<MapTileImage> out = new ArrayList<MapTileImage>();
 		// Newest observation wins per session-grid coord (a coord may be re-observed within a session).
 		try (PreparedStatement ps = conn.prepareStatement(
-				"SELECT o.session_x, o.session_y, t.tile_data, o.anchor_confidence, MAX(o.last_seen_at) " +
+				"SELECT o.session_x, o.session_y, t.tile_data, o.anchor_confidence, o.grid_name, MAX(o.last_seen_at) " +
 				"FROM observed_tiles o JOIN tile_images t ON t.sha256=o.image_sha256 " +
 				"WHERE o.session_id=? AND o.layer_id=? AND o.session_x BETWEEN ? AND ? AND o.session_y BETWEEN ? AND ? " +
 				"GROUP BY o.session_x, o.session_y")) {
@@ -536,7 +537,7 @@ public final class SQLiteMasterMapStore implements MasterMapStore {
 			ps.setInt(6, maxY);
 			try (ResultSet rs = ps.executeQuery()) {
 				while (rs.next())
-					out.add(new MapTileImage(rs.getInt(1), rs.getInt(2), rs.getBytes(3), rs.getDouble(4)));
+					out.add(new MapTileImage(rs.getInt(1), rs.getInt(2), rs.getBytes(3), rs.getDouble(4), rs.getString(5)));
 			}
 		} catch (SQLException e) {
 			throw new RuntimeException("loadSessionTilesInRange failed", e);

@@ -355,6 +355,40 @@ public class MiniMap extends Widget {
 	}
 
 	/**
+	 * Best tile for the Master Map VIEWER at a grid coord: the detailed, server-rendered terrain
+	 * tile ({@link #getgrid}) when available, falling back to the simplified tile-colour image
+	 * while the detailed one streams in (mirrors the minimap's own detailed/simple choice in
+	 * {@link #draw}). Returns a cached Tex shared with the minimap — callers must NOT dispose it.
+	 */
+	public Tex getViewerGridTex(Coord cg) {
+		Grid grid;
+		synchronized (ui.sess.glob.map.grids) {
+			grid = ui.sess.glob.map.grids.get(cg);
+		}
+		String mnm = (grid == null) ? coordHashes.get(cg) : grid.mnm;
+		if (mnm == null)
+			return null;
+		Tex det = getgrid(mnm); // detailed terrain; triggers async load and returns null until it arrives
+		if (det != null)
+			return det;
+		Tex simple = getsimple(mnm);
+		if (simple == null && grid != null) {
+			Tex gt = grid.getTex();
+			if (gt == null) { grid.render(); gt = grid.getTex(); }
+			if (gt != null) {
+				synchronized (simpleTex) { simpleTex.put(mnm, gt); }
+				simple = gt;
+			}
+		}
+		return simple;
+	}
+
+	/** Detailed (server-rendered) terrain tile for a grid map-name hash, or null while it loads. */
+	public static Tex detailedTexByMnm(String mnm) {
+		return (mnm == null || mnm.isEmpty()) ? null : getgrid(mnm);
+	}
+
+	/**
 	 * Simplified minimap images for the (2*radius+1)^2 block of grids centred on the
 	 * player, keyed by grid offset from the player's grid. Unmapped grids are simply
 	 * absent. Used by the geolocation consensus matcher to disambiguate hash collisions.
