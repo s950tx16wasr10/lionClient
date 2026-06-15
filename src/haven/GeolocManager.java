@@ -78,6 +78,11 @@ public final class GeolocManager {
 	private long lastEnvSegmentId = -1;
 	private EnvironmentKind lastEnvKind;
 	private double lastEnvConfidence;
+	// Entry context for the current segment (handoff §5.3/§5.6): how this non-surface space was
+	// reached — disambiguates cellar (from inside a building) vs cave (from the surface).
+	private boolean entryFromSurface;
+	private boolean entryFromInterior;
+	private EnvironmentKind currentEnvKind; // classification of the current segment (for next entry context)
 
 	private final Set<Long> enqueued = new HashSet<Long>();
 	private final Map<Long, Obs> saved = new HashMap<Long, Obs>();
@@ -422,6 +427,9 @@ public final class GeolocManager {
 			MapProbeLog.log("segment-split", "reason=" + startReason + " oldSegment=" + old + " newLayer=" + newLayer);
 		if (old >= 0)
 			store.endSegment(old, startReason); // start/end reasons share values for teleport/layer/manual
+		// Capture how the new segment was entered, from the segment we're leaving (handoff §5.3/§5.6).
+		boolean leftSurface = (segmentLayer == MapLayer.SURFACE);
+		EnvironmentKind leftKind = currentEnvKind;
 		anchor = null;
 		synchronized (this) {
 			saved.clear();
@@ -429,6 +437,9 @@ public final class GeolocManager {
 			pendingTeleport = false;
 			segmentIndex++;
 			segmentLayer = newLayer;
+			entryFromSurface = leftSurface;
+			entryFromInterior = (leftKind != null && leftKind.isInteriorOrCellar());
+			currentEnvKind = null;
 		}
 		if (mapSessionId >= 0) {
 			currentSegmentId = store.startSegment(mapSessionId, segmentIndex, newLayer, startReason);
@@ -487,8 +498,15 @@ public final class GeolocManager {
 					long seg = currentSegmentId;
 					if (seg < 0)
 						return;
+					boolean efs, efi;
+					synchronized (GeolocManager.this) {
+						efs = entryFromSurface;
+						efi = entryFromInterior;
+					}
+					ev.markEntry(efs, efi); // §5.3/§5.6 entry-context evidence
 					EnvironmentClassifier.Classification c = EnvironmentClassifier.classify(ev);
 					synchronized (GeolocManager.this) {
+						currentEnvKind = c.kind; // current segment's classification (entry context for the next)
 						if (seg == lastEnvSegmentId && c.kind == lastEnvKind && c.confidence <= lastEnvConfidence)
 							return; // nothing new to record for this segment
 						lastEnvSegmentId = seg;

@@ -35,4 +35,9 @@ public enum EnvironmentKind {
 	public boolean isGloballyCommitAllowed() {
 		return MapLayer.isGloballyCommitAllowed(layerId);
 	}
+
+	/** A building interior or cellar — used as "entered from inside a building" context. */
+	public boolean isInteriorOrCellar() {
+		return this == INTERIOR_UNKNOWN || this == INTERIOR_GROUND || this == INTERIOR_UPPER || this == CELLAR;
+	}
 }

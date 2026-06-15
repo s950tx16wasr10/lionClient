@@ -79,6 +79,33 @@ public class EnvironmentClassifierTest {
 	}
 
 	@Test
+	public void mineFloorReachedFromInteriorIsCellarNotCave() {
+		// Residual edge case: a building cellar with a mine-like floor, cellar-stairs out of view,
+		// but reached from inside the building -> Cellar (not Cave), via entry context (§5.3).
+		EnvironmentEvidence e = ev(false);
+		e.addTile("gfx/tiles/floor-mine/mine");
+		e.markEntry(false, true); // entered from inside a building
+		assertEquals(EnvironmentKind.CELLAR, EnvironmentClassifier.classify(e).kind);
+	}
+
+	@Test
+	public void mineFloorReachedFromSurfaceIsCave() {
+		EnvironmentEvidence e = ev(false);
+		e.addTile("gfx/tiles/floor-mine/mine");
+		e.markEntry(true, false); // descended from the surface (a minehole)
+		assertEquals(EnvironmentKind.CAVE_UNKNOWN, EnvironmentClassifier.classify(e).kind);
+	}
+
+	@Test
+	public void groundFloorEnteredFromSurfaceIsGround() {
+		EnvironmentEvidence e = ev(false);
+		e.addTile("gfx/tiles/floor-wood/floor-wood");
+		e.addGob("gfx/arch/stairs-inn"); // up-stairs to rooms doesn't preclude the ground floor
+		e.markEntry(true, false);
+		assertEquals(EnvironmentKind.INTERIOR_GROUND, EnvironmentClassifier.classify(e).kind);
+	}
+
+	@Test
 	public void mineholeTransitionIsCave() {
 		EnvironmentEvidence e = ev(false);
 		e.addGob("gfx/terobjs/mining/minehole");
