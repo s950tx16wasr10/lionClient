@@ -40,6 +40,9 @@ public interface MasterMapStore extends AutoCloseable {
 	/** End a position segment with an end reason (report §9.3). */
 	void endSegment(long segmentId, String endReason);
 
+	/** Correct a segment's layer (e.g. once the player's layer is known after a surface-default login). */
+	void setSegmentLayer(long segmentId, int layerId);
+
 	/**
 	 * Record a segment's anchor state. The session-grid&rarr;Ferine offset is stored as the
 	 * segment's {@code ferine_origin} (the Ferine coord of session-local origin (0,0)).
@@ -56,9 +59,9 @@ public interface MasterMapStore extends AutoCloseable {
 
 	/**
 	 * Store a freshly observed minimap grid tile as a local (un-committed) observation on the
-	 * given layer ({@link MapLayer}; surface is 0).
+	 * given layer ({@link MapLayer}; surface is 0), within the given position segment.
 	 */
-	SavedTile saveObservedTile(long sessionId, int layerId, String gridName, int sessionX, int sessionY,
+	SavedTile saveObservedTile(long sessionId, long segmentId, int layerId, String gridName, int sessionX, int sessionY,
 	                           BufferedImage image, PermanentTerrainFingerprint fingerprint);
 
 	/** Record a candidate session->global offset considered by the anchor resolver. */

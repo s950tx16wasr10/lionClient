@@ -136,6 +136,17 @@ public final class SQLiteMasterMapStore implements MasterMapStore {
 	}
 
 	@Override
+	public synchronized void setSegmentLayer(long segmentId, int layerId) {
+		try (PreparedStatement ps = conn.prepareStatement("UPDATE map_position_segments SET layer_id=? WHERE id=?")) {
+			ps.setInt(1, layerId);
+			ps.setLong(2, segmentId);
+			ps.executeUpdate();
+		} catch (SQLException e) {
+			throw new RuntimeException("setSegmentLayer failed", e);
+		}
+	}
+
+	@Override
 	public synchronized void setSegmentAnchor(long segmentId, String status, Integer offsetX, Integer offsetY,
 	                                          double confidence, String source) {
 		try (PreparedStatement ps = conn.prepareStatement(
@@ -184,7 +195,7 @@ public final class SQLiteMasterMapStore implements MasterMapStore {
 	}
 
 	@Override
-	public synchronized SavedTile saveObservedTile(long sessionId, int layerId, String gridName, int sessionX, int sessionY,
+	public synchronized SavedTile saveObservedTile(long sessionId, long segmentId, int layerId, String gridName, int sessionX, int sessionY,
 	                                               BufferedImage image, PermanentTerrainFingerprint fp) {
 		try {
 			byte[] png = pngBytes(image);
@@ -200,24 +211,25 @@ public final class SQLiteMasterMapStore implements MasterMapStore {
 				ps.executeUpdate();
 			}
 			try (PreparedStatement ps = conn.prepareStatement(
-					"INSERT INTO observed_tiles(session_id, layer_id, grid_name, session_x, session_y, image_sha256, " +
+					"INSERT INTO observed_tiles(session_id, segment_id, layer_id, grid_name, session_x, session_y, image_sha256, " +
 					"water_weight, water_hash, cliff_weight, cliff_hash, feature_richness, algorithm_version, " +
-					"first_seen_at, last_seen_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)", Statement.RETURN_GENERATED_KEYS)) {
+					"first_seen_at, last_seen_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", Statement.RETURN_GENERATED_KEYS)) {
 				long t = now();
 				ps.setLong(1, sessionId);
-				ps.setInt(2, layerId);
-				ps.setString(3, gridName);
-				ps.setInt(4, sessionX);
-				ps.setInt(5, sessionY);
-				ps.setString(6, sha);
-				ps.setInt(7, fp == null ? 0 : fp.waterWeight);
-				if (fp == null) ps.setNull(8, java.sql.Types.INTEGER); else ps.setLong(8, fp.waterHash);
-				ps.setInt(9, fp == null ? 0 : fp.cliffWeight);
-				if (fp == null || fp.cliffWeight == 0) ps.setNull(10, java.sql.Types.INTEGER); else ps.setLong(10, fp.cliffHash);
-				ps.setDouble(11, fp == null ? 0.0 : fp.featureRichness);
-				ps.setInt(12, PermanentTerrainFingerprint.ALGORITHM_VERSION);
-				ps.setLong(13, t);
+				if (segmentId < 0) ps.setNull(2, java.sql.Types.INTEGER); else ps.setLong(2, segmentId);
+				ps.setInt(3, layerId);
+				ps.setString(4, gridName);
+				ps.setInt(5, sessionX);
+				ps.setInt(6, sessionY);
+				ps.setString(7, sha);
+				ps.setInt(8, fp == null ? 0 : fp.waterWeight);
+				if (fp == null) ps.setNull(9, java.sql.Types.INTEGER); else ps.setLong(9, fp.waterHash);
+				ps.setInt(10, fp == null ? 0 : fp.cliffWeight);
+				if (fp == null || fp.cliffWeight == 0) ps.setNull(11, java.sql.Types.INTEGER); else ps.setLong(11, fp.cliffHash);
+				ps.setDouble(12, fp == null ? 0.0 : fp.featureRichness);
+				ps.setInt(13, PermanentTerrainFingerprint.ALGORITHM_VERSION);
 				ps.setLong(14, t);
+				ps.setLong(15, t);
 				ps.executeUpdate();
 				try (ResultSet keys = ps.getGeneratedKeys()) {
 					return new SavedTile(keys.next() ? keys.getLong(1) : -1, sha);

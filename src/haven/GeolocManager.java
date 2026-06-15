@@ -7,6 +7,7 @@ import haven.geoloc.MapTileData;
 import haven.geoloc.MasterMap;
 import haven.geoloc.MasterMapStore;
 import haven.geoloc.PermanentTerrainFingerprint;
+import haven.geoloc.SegmentDiscontinuity;
 import haven.geoloc.TileFingerprintService;
 
 import java.awt.Graphics2D;
@@ -54,8 +55,20 @@ public final class GeolocManager {
 
 	// Resolved session-grid -> Ferine anchor, or null while unanchored. Single volatile
 	// reference so external (UI/render) readers always see a torn-free snapshot. Mutated
-	// only on the master-map worker thread.
+	// only on the master-map worker thread. Scoped to the CURRENT segment: reset on a split.
 	private volatile SessionAnchor anchor;
+
+	// Position-segment tracking (report §9). A login session is split into segments at
+	// teleports / layer changes; the anchor + observation cache are per-segment and reset
+	// on a split. Mutated only on the worker thread (except the render-side throttle below).
+	private volatile long currentSegmentId = -1;
+	private int segmentIndex = 0;                 // last used segment_index for this session
+	private int segmentLayer = MapLayer.SURFACE;  // current segment's player layer
+	private Coord lastPlayerTile;                 // last sampled player tile coord
+	private boolean pendingTeleport = false;      // set when a travel destination is chosen (Phase 11)
+	// Render-side throttle for observePlayer: skip enqueue while the sampled tile/layer is unchanged.
+	private volatile Coord lastEnqueuedPlayerTile;
+	private volatile int lastEnqueuedPlayerLayer = Integer.MIN_VALUE;
 
 	private final Set<Long> enqueued = new HashSet<Long>();
 	private final Map<Long, Obs> saved = new HashMap<Long, Obs>();
@@ -105,6 +118,14 @@ public final class GeolocManager {
 			String acct = (ui != null && ui.sess != null) ? ui.sess.username : null;
 			String chr = (ui != null && ui.sess != null) ? ui.sess.charname : null;
 			mapSessionId = store.startSession(acct, chr);
+			if (mapSessionId >= 0) {
+				// First segment: assume surface at login (corrected by the first player sample
+				// if the character actually logged in underground). See observePlayer.
+				segmentIndex = 1;
+				segmentLayer = MapLayer.SURFACE;
+				currentSegmentId = store.startSegment(mapSessionId, segmentIndex, segmentLayer, SegmentDiscontinuity.LOGIN);
+				store.setSessionActiveSegment(mapSessionId, currentSegmentId);
+			}
 		} catch (Throwable t) {
 			mapSessionId = -1;
 		}
@@ -133,7 +154,7 @@ public final class GeolocManager {
 						return;
 					int layerId = MapLayer.fromGridName(mnm);   // surface (mnm!=null) or cave-unknown
 					PermanentTerrainFingerprint fp = TileFingerprintService.fingerprintPermanent(snap);
-					MasterMapStore.SavedTile st = store.saveObservedTile(mapSessionId, layerId, mnm, sx, sy, snap, fp);
+					MasterMapStore.SavedTile st = store.saveObservedTile(mapSessionId, currentSegmentId, layerId, mnm, sx, sy, snap, fp);
 					SessionAnchor a = anchor;   // single read; the worker is the only mutator
 					long v1h = 0;
 					int v1w = 0;
@@ -239,6 +260,8 @@ public final class GeolocManager {
 		anchor = a;
 		store.addAnchorCandidate(mapSessionId, dx, dy, conf, support, 0, conf, source, "accepted");
 		store.setSessionAnchor(mapSessionId, "anchored", dx, dy, conf, source, false);
+		if (currentSegmentId >= 0)
+			store.setSegmentAnchor(currentSegmentId, "anchored", dx, dy, conf, source);
 		Map<Long, Obs> snapshot;
 		synchronized (this) {
 			snapshot = new HashMap<Long, Obs>(saved);
@@ -283,15 +306,120 @@ public final class GeolocManager {
 	void end() {
 		try {
 			final long id = mapSessionId;
+			final long seg = currentSegmentId;
 			if (started && id >= 0 && MasterMap.instance().available())
 				MasterMap.instance().submit(new Runnable() {
 					public void run() {
 						MasterMapStore store = MasterMap.instance().store();
-						if (store != null)
+						if (store != null) {
+							if (seg >= 0)
+								store.endSegment(seg, SegmentDiscontinuity.LOGOUT);
 							store.endSession(id);
+						}
 					}
 				});
 		} catch (Throwable t) {
+		}
+	}
+
+	/**
+	 * Render-thread entry: sample the player's position + layer to track position continuity
+	 * (report §9). Fast and exception-safe; only enqueues when the sampled tile/layer changes
+	 * (player tiles change roughly once per second of walking), so the real work — running the
+	 * discontinuity detector and splitting segments — happens off the render thread.
+	 *
+	 * @param playerTile player's current tile coord
+	 * @param layerId    player's current layer ({@link MapLayer}; cave-unknown when underground)
+	 */
+	public void observePlayer(final Coord playerTile, final int layerId) {
+		try {
+			if (!Config.localMapping || playerTile == null || !MasterMap.instance().available())
+				return;
+			Coord last = lastEnqueuedPlayerTile;
+			if (last != null && last.x == playerTile.x && last.y == playerTile.y && layerId == lastEnqueuedPlayerLayer)
+				return; // unchanged since last enqueue
+			lastEnqueuedPlayerTile = playerTile;
+			lastEnqueuedPlayerLayer = layerId;
+			final Coord pt = playerTile;
+			MasterMap.instance().submit(new Runnable() {
+				public void run() {
+					if (!ensureSession())
+						return;
+					handlePlayerSample(pt, layerId);
+				}
+			});
+		} catch (Throwable t) {
+			// never disturb rendering
+		}
+	}
+
+	/** Worker-thread: apply the discontinuity detector to a new player sample and split if needed. */
+	private void handlePlayerSample(Coord curTile, int curLayer) {
+		MasterMapStore store = MasterMap.instance().store();
+		if (store == null)
+			return;
+		Coord prev;
+		int prevLayer;
+		boolean pend;
+		synchronized (this) {
+			prev = lastPlayerTile;
+			prevLayer = segmentLayer;
+			pend = pendingTeleport;
+		}
+		if (prev == null) {
+			// First sample of this segment. The login segment defaulted to surface; if the
+			// character actually logged in underground, correct the layer in place rather than
+			// spuriously splitting.
+			if (curLayer != prevLayer && currentSegmentId >= 0) {
+				store.setSegmentLayer(currentSegmentId, curLayer);
+				synchronized (this) {
+					segmentLayer = curLayer;
+				}
+			}
+			synchronized (this) {
+				lastPlayerTile = curTile;
+			}
+			return;
+		}
+		String reason = SegmentDiscontinuity.detect(prev, prevLayer, curTile, curLayer, pend,
+				SegmentDiscontinuity.DEFAULT_JUMP_THRESHOLD_TILES);
+		if (reason != null)
+			splitSegment(store, reason, curLayer);
+		synchronized (this) {
+			lastPlayerTile = curTile;
+			segmentLayer = curLayer;
+		}
+	}
+
+	/**
+	 * End the current segment and start a fresh one (report §9.5). Clears the per-segment
+	 * anchor, observation cache and grid-dedup set, and resets the session anchor — so a
+	 * teleported/relayered location never inherits the old offset and global commits pause
+	 * until the new segment re-anchors (the heartbeat must re-accumulate HB_MIN_TILES first).
+	 */
+	private void splitSegment(MasterMapStore store, String startReason, int newLayer) {
+		long old = currentSegmentId;
+		if (old >= 0)
+			store.endSegment(old, startReason); // start/end reasons share values for teleport/layer/manual
+		anchor = null;
+		synchronized (this) {
+			saved.clear();
+			enqueued.clear();
+			pendingTeleport = false;
+			segmentIndex++;
+			segmentLayer = newLayer;
+		}
+		if (mapSessionId >= 0) {
+			currentSegmentId = store.startSegment(mapSessionId, segmentIndex, newLayer, startReason);
+			store.setSessionActiveSegment(mapSessionId, currentSegmentId);
+			store.setSessionAnchor(mapSessionId, "unanchored", null, null, 0.0, null, false);
+		}
+	}
+
+	/** Mark that the user has chosen a travel destination; the next move splits the segment (Phase 11). */
+	public void markPendingTeleport() {
+		synchronized (this) {
+			pendingTeleport = true;
 		}
 	}
 
@@ -353,6 +481,30 @@ public final class GeolocManager {
 	public Optional<Coord> tryFerineTileToSession(Coord ferineTile) {
 		SessionAnchor a = anchor;
 		return (a == null) ? Optional.<Coord>empty() : Optional.of(a.toSession(ferineTile));
+	}
+
+	// ---- Segment-aware accessors (report §6.2) --------------------------------------
+	// Anchor state is scoped to the current segment (it resets on every split), so these
+	// mirror the session-level accessors above but name the per-segment semantics explicitly.
+
+	/** The current position segment's id, or -1 if none has begun yet. */
+	public long currentSegmentId() {
+		return currentSegmentId;
+	}
+
+	/** True if the current segment has a confident anchor. */
+	public boolean isCurrentSegmentAnchored() {
+		return anchor != null;
+	}
+
+	/**
+	 * Map a tile coord in the current segment's frame to Ferine (the anchor offset is resolved
+	 * per segment).
+	 *
+	 * @throws IllegalStateException if the current segment is not anchored.
+	 */
+	public Coord currentSegmentTileToFerine(Coord segmentTile) {
+		return sessionTileToFerine(segmentTile);
 	}
 
 	private static BufferedImage copy(BufferedImage src) {

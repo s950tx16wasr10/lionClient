@@ -374,9 +374,38 @@ public class MiniMap extends Widget {
 		return out;
 	}
 
+	private Coord lastPlayerSampleTile; // master-map: throttle player-position sampling (render thread only)
+
 	public void draw(GOut og) {
 		double scale = getScale();
 		Coord hsz = sz.div(scale);
+
+		// Master map (Phase 4): sample the player's tile + layer for segment / teleport tracking.
+		// Cheap and enqueue-only: act solely when the player's tile changes and the grid (hence
+		// layer) is known; the detector and DB writes run on the master-map worker thread.
+		try {
+			if (ui != null && ui.sessionCtx != null && ui.sess != null && ui.mainview != null) {
+				Gob pl = ui.sess.glob.oc.getgob(ui.mainview.playergob);
+				if (pl != null) {
+					Coord ptile = pl.getc().div(tilesz);
+					if (lastPlayerSampleTile == null || !lastPlayerSampleTile.equals(ptile)) {
+						Coord pgc = getPlayerGridCoord();
+						if (pgc != null) {
+							Grid pg;
+							synchronized (ui.sess.glob.map.grids) {
+								pg = ui.sess.glob.map.grids.get(pgc);
+							}
+							if (pg != null) {
+								lastPlayerSampleTile = ptile;
+								ui.sessionCtx.geoloc().observePlayer(ptile, haven.geoloc.MapLayer.fromGridName(pg.mnm));
+							}
+						}
+					}
+				}
+			}
+		} catch (Throwable t) {
+			// never disturb rendering
+		}
 
 		Coord tc = mv.mc.div(tilesz).add(off.div(scale));
 		Coord ulg = tc.div(cmaps);
