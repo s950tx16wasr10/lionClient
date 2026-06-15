@@ -43,7 +43,7 @@ public class MapSegmentStoreTest {
 			assertTrue(seg1 > 0);
 			store.setSegmentAnchor(seg1, "anchored", 10, -5, 0.9, "heartbeat_v1");
 			store.endSegment(seg1, SegmentDiscontinuity.LAYER_CHANGED);
-			seg2 = store.startSegment(sid, 2, MapLayer.CAVE_UNKNOWN, SegmentDiscontinuity.LAYER_CHANGED);
+			seg2 = store.startSegment(sid, 2, MapLayer.NON_SURFACE_UNKNOWN, SegmentDiscontinuity.LAYER_CHANGED);
 			store.setSessionActiveSegment(sid, seg2);
 			assertTrue(seg2 > seg1);
 		}
@@ -67,7 +67,7 @@ public class MapSegmentStoreTest {
 					"SELECT anchor_status, layer_id, ended_at FROM map_position_segments WHERE segment_index=2")) {
 				rs.next();
 				assertEquals("unanchored", rs.getString(1));
-				assertEquals(MapLayer.CAVE_UNKNOWN, rs.getInt(2));
+				assertEquals(MapLayer.NON_SURFACE_UNKNOWN, rs.getInt(2));
 				rs.getLong(3);
 				assertTrue("segment 2 still open", rs.wasNull());
 			}

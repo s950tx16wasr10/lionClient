@@ -115,7 +115,7 @@ public class SQLiteSchemaMigratorTest {
 			assertTrue(tableExists(c, "travel_nodes"));
 			assertTrue(tableExists(c, "travel_edges"));
 			assertTrue(tableExists(c, "manual_pins"));
-			assertEquals(7, count(c, "map_layers"));
+			assertEquals(11, count(c, "map_layers"));
 			assertEquals(0, scalar(c, "SELECT globally_commit_allowed FROM map_layers WHERE id=99"));
 			assertEquals(1, scalar(c, "SELECT globally_commit_allowed FROM map_layers WHERE id=0"));
 
@@ -159,7 +159,7 @@ public class SQLiteSchemaMigratorTest {
 			assertTrue(tableExists(c, "observed_tiles"));
 			assertTrue(tableExists(c, "global_tiles"));
 			assertTrue(tableExists(c, "pois"));
-			assertEquals(7, count(c, "map_layers"));
+			assertEquals(11, count(c, "map_layers"));
 			assertTrue(hasColumn(c, "global_tiles", "layer_id"));
 			assertEquals(0, count(c, "observed_tiles"));
 		}

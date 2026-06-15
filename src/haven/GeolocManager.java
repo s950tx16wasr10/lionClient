@@ -88,7 +88,7 @@ public final class GeolocManager {
 		final long v1Hash;       // legacy pHash, matches geoloc.dat (0 if computed post-lock)
 		final int v1Weight;
 		final int sx, sy;
-		final int layerId;       // MapLayer: surface (0) or cave-unknown (99); see fromGridName
+		final int layerId;       // MapLayer: surface (0) or non-surface-unknown (99); see fromGridName
 
 		Obs(long id, String sha, long v2WaterHash, int v2WaterWeight, long v1Hash, int v1Weight, int sx, int sy, int layerId) {
 			this.id = id;
@@ -154,14 +154,14 @@ public final class GeolocManager {
 					MasterMapStore store = MasterMap.instance().store();
 					if (store == null)
 						return;
-					int layerId = MapLayer.fromGridName(mnm);   // surface (mnm!=null) or cave-unknown
+					int layerId = MapLayer.fromGridName(mnm);   // surface (mnm!=null) or non-surface-unknown
 					PermanentTerrainFingerprint fp = TileFingerprintService.fingerprintPermanent(snap);
 					MasterMapStore.SavedTile st = store.saveObservedTile(mapSessionId, currentSegmentId, layerId, mnm, sx, sy, snap, fp);
 					if (MapProbeLog.enabled()) {
 						MapProbeLog.log("B5-mnm", "mnm=" + mnm + " cg=(" + sx + "," + sy + ") session=" + mapSessionId +
 								" segment=" + currentSegmentId + " layer=" + layerId);
-						if (MapLayer.isCave(layerId))
-							MapProbeLog.log("B7-cave-commit-safety", "cave grid stored local-only (never committed): cg=(" +
+						if (MapLayer.isNonSurface(layerId))
+							MapProbeLog.log("B7-nonsurface-safety", "non-surface grid stored local-only (never committed): cg=(" +
 									sx + "," + sy + ") grid_name=" + mnm + " layer=" + layerId);
 					}
 					SessionAnchor a = anchor;   // single read; the worker is the only mutator
@@ -398,9 +398,9 @@ public final class GeolocManager {
 			lastPlayerTile = curTile;
 			segmentLayer = curLayer;
 		}
-		if (MapProbeLog.enabled() && MapLayer.isCave(curLayer))
-			MapProbeLog.log("B8-cave-level", "playerTile=(" + curTile.x + "," + curTile.y + ") layer=" + curLayer +
-					" segment=" + currentSegmentId + " (correlate with cave level 1-5 manually)");
+		if (MapProbeLog.enabled() && MapLayer.isNonSurface(curLayer))
+			MapProbeLog.log("B8-nonsurface-evidence", "playerTile=(" + curTile.x + "," + curTile.y + ") layer=" + curLayer +
+					" segment=" + currentSegmentId + " (non-surface: cave/interior/cellar? classify by evidence)");
 	}
 
 	/**

@@ -30,7 +30,7 @@ public class SegmentDiscontinuityTest {
 	@Test
 	public void layerTransitionSplits() {
 		assertEquals(SegmentDiscontinuity.LAYER_CHANGED,
-			SegmentDiscontinuity.detect(new Coord(100, 100), MapLayer.SURFACE, new Coord(101, 100), MapLayer.CAVE_UNKNOWN, false, T));
+			SegmentDiscontinuity.detect(new Coord(100, 100), MapLayer.SURFACE, new Coord(101, 100), MapLayer.NON_SURFACE_UNKNOWN, false, T));
 	}
 
 	@Test

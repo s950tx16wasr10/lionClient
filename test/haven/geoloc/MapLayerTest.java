@@ -34,26 +34,33 @@ public class MapLayerTest {
 	}
 
 	@Test
-	public void gridNameClassifiesSurfaceVsCave() {
+	public void gridNameClassifiesSurfaceVsNonSurface() {
 		assertEquals(MapLayer.SURFACE, MapLayer.fromGridName("rolling-hills"));
-		assertEquals(MapLayer.CAVE_UNKNOWN, MapLayer.fromGridName(null));
+		assertEquals(MapLayer.NON_SURFACE_UNKNOWN, MapLayer.fromGridName(null));
 	}
 
 	@Test
-	public void caveUnknownIsNeverGloballyCommittable() {
-		assertFalse(MapLayer.isGloballyCommitAllowed(MapLayer.CAVE_UNKNOWN));
+	public void onlySurfaceAndCavesAreGloballyCommittable() {
 		assertTrue(MapLayer.isGloballyCommitAllowed(MapLayer.SURFACE));
 		assertTrue(MapLayer.isGloballyCommitAllowed(MapLayer.CAVE_3));
+		assertFalse(MapLayer.isGloballyCommitAllowed(MapLayer.NON_SURFACE_UNKNOWN));
+		assertFalse(MapLayer.isGloballyCommitAllowed(MapLayer.INTERIOR_GROUND));
+		assertFalse(MapLayer.isGloballyCommitAllowed(MapLayer.INTERIOR_UPPER));
+		assertFalse(MapLayer.isGloballyCommitAllowed(MapLayer.CELLAR));
 	}
 
 	@Test
-	public void caveClassification() {
+	public void layerClassification() {
 		assertTrue(MapLayer.isSurface(MapLayer.SURFACE));
-		assertFalse(MapLayer.isCave(MapLayer.SURFACE));
-		assertTrue(MapLayer.isCave(MapLayer.CAVE_UNKNOWN));
-		assertTrue(MapLayer.isCave(MapLayer.CAVE_1));
+		assertFalse(MapLayer.isNonSurface(MapLayer.SURFACE));
+		assertTrue(MapLayer.isNonSurface(MapLayer.NON_SURFACE_UNKNOWN));
+		assertTrue(MapLayer.isNonSurface(MapLayer.CAVE_1));
+		assertTrue(MapLayer.isNonSurface(MapLayer.INTERIOR_GROUND));
 		assertTrue(MapLayer.isKnownCaveLevel(MapLayer.CAVE_5));
-		assertFalse(MapLayer.isKnownCaveLevel(MapLayer.CAVE_UNKNOWN));
+		assertFalse(MapLayer.isKnownCaveLevel(MapLayer.NON_SURFACE_UNKNOWN));
+		assertTrue(MapLayer.isInterior(MapLayer.INTERIOR_UPPER));
+		assertFalse(MapLayer.isInterior(MapLayer.CELLAR));
+		assertTrue(MapLayer.isCellar(MapLayer.CELLAR));
 	}
 
 	/** The code model must stay in lock-step with the seeded map_layers rows (report §4.2). */
@@ -72,7 +79,7 @@ public class MapLayerTest {
 					assertEquals("commit-allowed for layer " + id, MapLayer.isGloballyCommitAllowed(id) ? 1 : 0, rs.getInt(4));
 				}
 			}
-			assertEquals(7, rows); // surface + 5 caves + cave-unknown
+			assertEquals(11, rows); // surface + 5 caves + 3 interior + cellar + non-surface-unknown
 		}
 	}
 }

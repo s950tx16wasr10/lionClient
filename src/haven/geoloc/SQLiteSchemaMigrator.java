@@ -31,11 +31,12 @@ import java.sql.Statement;
  *   <li>v5 — rebuild {@code global_tiles} and {@code global_tile_revisions} to carry
  *       {@code layer_id} (existing rows copied at {@code layer_id = 0}).</li>
  *   <li>v6 — layer-aware {@code tile_conflicts} (report §8.5; omitted from the §4 list).</li>
+ *   <li>v7 — relabel layer 99 "Non-Surface Unknown" + add interior/cellar layers (probe handoff §2).</li>
  * </ul>
  */
 final class SQLiteSchemaMigrator {
 	/** Highest schema version this build knows how to produce. */
-	static final int TARGET_VERSION = 6;
+	static final int TARGET_VERSION = 7;
 
 	private final Connection db;
 
@@ -54,6 +55,7 @@ final class SQLiteSchemaMigrator {
 		if (version < 4) step(4);
 		if (version < 5) step(5);
 		if (version < 6) step(6);
+		if (version < 7) step(7);
 		setMetadata("schema_version", String.valueOf(getUserVersion()));
 	}
 
@@ -68,6 +70,7 @@ final class SQLiteSchemaMigrator {
 				case 4: migrateToV4(); break;
 				case 5: migrateToV5(); break;
 				case 6: migrateToV6(); break;
+				case 7: migrateToV7(); break;
 				default: throw new SQLException("unknown migration target v" + target);
 			}
 			setUserVersion(target);
@@ -325,6 +328,20 @@ final class SQLiteSchemaMigrator {
 		// stores ferine_x/y) was omitted from the §4 migration list. Add it with Phase 3.
 		addColumn("tile_conflicts", "layer_id", "INTEGER NOT NULL DEFAULT 0");
 		exec("CREATE INDEX IF NOT EXISTS idx_conflicts_coord ON tile_conflicts(layer_id, ferine_x, ferine_y)");
+	}
+
+	// ---- v7: non-surface relabel + interior/cellar layers -----------------------------
+
+	private void migrateToV7() throws SQLException {
+		// Live probing showed mnm==null is not always cave (interiors are too). Layer 99 is now
+		// "Non-Surface Unknown"; add distinct, non-committable interior/cellar layers (handoff §2).
+		exec("UPDATE map_layers SET name='Non-Surface Unknown', kind='non_surface_unknown', " +
+			"depth=NULL, globally_commit_allowed=0 WHERE id=99");
+		exec("INSERT OR IGNORE INTO map_layers(id, name, kind, depth, globally_commit_allowed) VALUES" +
+			"(80,'Interior Unknown','interior_unknown',NULL,0)," +
+			"(81,'Interior Ground','interior',0,0)," +
+			"(82,'Interior Upper','interior',1,0)," +
+			"(83,'Cellar','cellar',-1,0)");
 	}
 
 	// ---- helpers ----------------------------------------------------------------------
