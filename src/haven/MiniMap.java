@@ -376,6 +376,40 @@ public class MiniMap extends Widget {
 
 	private Coord lastPlayerSampleTile; // master-map: throttle player-position sampling (render thread only)
 
+	/** Collect non-surface environment evidence (tile under player + nearby stair/cave gobs) and submit it. */
+	private void observeEnvironment(Coord ptile) {
+		try {
+			haven.geoloc.EnvironmentEvidence ev = new haven.geoloc.EnvironmentEvidence();
+			ev.markMnm(false);
+			try {
+				ev.addTile(ui.sess.glob.map.tilesetname(ptile));
+			} catch (Throwable ignore) {
+			}
+			try {
+				synchronized (ui.sess.glob.oc) {
+					for (Gob g : ui.sess.glob.oc) {
+						String rn = g.resname();
+						if (rn == null || rn.isEmpty())
+							continue;
+						if (rn.startsWith("gfx/arch/stair") || rn.startsWith("gfx/arch/door-cellar")
+								|| rn.startsWith("gfx/terobjs/mining/")) {
+							Coord gc2 = g.getc();
+							if (gc2 == null || gc2.equals(Coord.z))
+								continue;
+							Coord gt = gc2.div(tilesz);
+							if (Math.max(Math.abs(gt.x - ptile.x), Math.abs(gt.y - ptile.y)) <= 100)
+								ev.addGob(rn);
+						}
+					}
+				}
+			} catch (Throwable ignore) {
+			}
+			ui.sessionCtx.geoloc().observeEnvironment(ev);
+		} catch (Throwable t) {
+			// never disturb rendering
+		}
+	}
+
 	public void draw(GOut og) {
 		double scale = getScale();
 		Coord hsz = sz.div(scale);
@@ -398,6 +432,8 @@ public class MiniMap extends Widget {
 							if (pg != null) {
 								lastPlayerSampleTile = ptile;
 								ui.sessionCtx.geoloc().observePlayer(ptile, haven.geoloc.MapLayer.fromGridName(pg.mnm));
+								if (pg.mnm == null)
+									observeEnvironment(ptile);
 							}
 						}
 					}

@@ -46,6 +46,7 @@ import java.util.zip.Inflater;
 
 public class MCache {
 	Tileset[] sets = null;
+	String[] setnames = null; // tile-id -> resource name (master-map environment classification)
 	public Grid last = null;
 	java.util.Map<Coord, Grid> req = new TreeMap<Coord, Grid>();
 	public java.util.Map<Coord, Grid> grids = new TreeMap<Coord, Grid>();
@@ -222,6 +223,7 @@ public class MCache {
 	public MCache(Session sess) {
 		this.sess = sess;
 		sets = new Tileset[256];
+		setnames = new String[256];
 		gen = new Random();
 	}
 
@@ -392,6 +394,14 @@ public class MCache {
 		return (sets[tn]);
 	}
 
+	/** Resource name of the tile-set at a tile coord, or null if unknown (master-map env classifier). */
+	public String tilesetname(Coord tc) {
+		int tn = gettilen(tc);
+		if (tn < 0 || setnames == null || tn >= setnames.length)
+			return (null);
+		return (setnames[tn]);
+	}
+
 	public int getol(Coord tc) {
 		Grid g;
 		synchronized (grids) {
@@ -539,6 +549,8 @@ public class MCache {
 			}
 
 			sets[id] = loadset(resnm, resver);
+			if (setnames != null && id >= 0 && id < setnames.length)
+				setnames[id] = resnm;
 		}
 	}
 

@@ -2,6 +2,9 @@ package haven;
 
 import haven.geoloc.AutoPoiObservation;
 import haven.geoloc.BlueMaskPreprocessor;
+import haven.geoloc.EnvironmentClassifier;
+import haven.geoloc.EnvironmentEvidence;
+import haven.geoloc.EnvironmentKind;
 import haven.geoloc.Geoloc;
 import haven.geoloc.MapLayer;
 import haven.geoloc.MapProbeLog;
@@ -71,6 +74,10 @@ public final class GeolocManager {
 	// Render-side throttle for observePlayer: skip enqueue while the sampled tile/layer is unchanged.
 	private volatile Coord lastEnqueuedPlayerTile;
 	private volatile int lastEnqueuedPlayerLayer = Integer.MIN_VALUE;
+	// Environment-classification throttle (worker side): re-persist only on a better/different result.
+	private long lastEnvSegmentId = -1;
+	private EnvironmentKind lastEnvKind;
+	private double lastEnvConfidence;
 
 	private final Set<Long> enqueued = new HashSet<Long>();
 	private final Map<Long, Obs> saved = new HashMap<Long, Obs>();
@@ -454,6 +461,44 @@ public final class GeolocManager {
 							// skip a single bad observation; never fail the batch
 						}
 					}
+				}
+			});
+		} catch (Throwable t) {
+		}
+	}
+
+	/**
+	 * Classify the current (non-surface) segment from collected visible evidence and persist the
+	 * result + evidence rows (handoff §4/§7). Evidence is gathered on the render thread (where the
+	 * map/gobs are accessible); classification + DB writes run on the worker. Re-persists only when
+	 * the segment changes or the classification improves, to avoid spamming evidence rows.
+	 */
+	public void observeEnvironment(final EnvironmentEvidence ev) {
+		try {
+			if (!Config.localMapping || ev == null || !MasterMap.instance().available())
+				return;
+			MasterMap.instance().submit(new Runnable() {
+				public void run() {
+					if (!ensureSession())
+						return;
+					MasterMapStore store = MasterMap.instance().store();
+					if (store == null)
+						return;
+					long seg = currentSegmentId;
+					if (seg < 0)
+						return;
+					EnvironmentClassifier.Classification c = EnvironmentClassifier.classify(ev);
+					synchronized (GeolocManager.this) {
+						if (seg == lastEnvSegmentId && c.kind == lastEnvKind && c.confidence <= lastEnvConfidence)
+							return; // nothing new to record for this segment
+						lastEnvSegmentId = seg;
+						lastEnvKind = c.kind;
+						lastEnvConfidence = c.confidence;
+					}
+					// Persist the classification (also resolves the segment's layer_id) + raw evidence.
+					store.setSegmentEnvironment(seg, c.kind.name(), c.confidence, c.source, c.kind.layerId);
+					for (EnvironmentEvidence.Rec r : ev.records())
+						store.addEnvironmentObservation(mapSessionId, seg, r.type, r.value, r.resource, null, null, r.confidence, null);
 				}
 			});
 		} catch (Throwable t) {
