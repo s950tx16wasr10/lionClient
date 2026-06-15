@@ -17,6 +17,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -50,8 +51,10 @@ public final class GeolocManager {
 	private volatile long mapSessionId = -1;
 	private boolean started = false;
 
-	private volatile boolean sessionAnchored = false;
-	private volatile int offX, offY;                 // session-grid -> Ferine offset, once anchored
+	// Resolved session-grid -> Ferine anchor, or null while unanchored. Single volatile
+	// reference so external (UI/render) readers always see a torn-free snapshot. Mutated
+	// only on the master-map worker thread.
+	private volatile SessionAnchor anchor;
 
 	private final Set<Long> enqueued = new HashSet<Long>();
 	private final Map<Long, Obs> saved = new HashMap<Long, Obs>();
@@ -127,9 +130,10 @@ public final class GeolocManager {
 						return;
 					PermanentTerrainFingerprint fp = TileFingerprintService.fingerprintPermanent(snap);
 					MasterMapStore.SavedTile st = store.saveObservedTile(mapSessionId, mnm, sx, sy, snap, fp);
+					SessionAnchor a = anchor;   // single read; the worker is the only mutator
 					long v1h = 0;
 					int v1w = 0;
-					if (!sessionAnchored) {   // v1 needed only for the pre-lock heartbeat
+					if (a == null) {   // v1 needed only for the pre-lock heartbeat
 						MapTileData v1 = Geoloc.getHash(BlueMaskPreprocessor.process(snap));
 						v1h = v1.hash;
 						v1w = v1.weight;
@@ -138,8 +142,9 @@ public final class GeolocManager {
 					synchronized (GeolocManager.this) {
 						saved.put(k, obs);
 					}
-					if (sessionAnchored) {
-						store.commitObservedTile(obs.id, sx + offX, sy + offY, DERIVED_CONFIDENCE,
+					if (a != null) {
+						Coord f = a.toFerine(new Coord(sx, sy));
+						store.commitObservedTile(obs.id, f.x, f.y, DERIVED_CONFIDENCE,
 								obs.v2WaterHash, obs.v2WaterWeight, obs.sha, mapSessionId);
 					} else {
 						attemptLock(store);
@@ -157,7 +162,7 @@ public final class GeolocManager {
 	 * clear margin over the runner-up. Worker-thread only; runs until a lock exists.
 	 */
 	private void attemptLock(MasterMapStore store) {
-		if (sessionAnchored)
+		if (anchor != null)
 			return;
 		if (Config.geoLocByCoord == null || Config.geoLocByCoord.isEmpty())
 			return; // no v1 index (geoloc.dat) -> manual anchor only
@@ -222,17 +227,18 @@ public final class GeolocManager {
 
 	/** Lock the session at the given session->Ferine offset and backfill every observed tile. */
 	private void doAnchor(MasterMapStore store, int dx, int dy, double conf, int support, String source) {
-		offX = dx;
-		offY = dy;
-		sessionAnchored = true;
+		SessionAnchor a = new SessionAnchor(dx, dy, conf, source);
+		anchor = a;
 		store.addAnchorCandidate(mapSessionId, dx, dy, conf, support, 0, conf, source, "accepted");
 		store.setSessionAnchor(mapSessionId, "anchored", dx, dy, conf, source, false);
 		Map<Long, Obs> snapshot;
 		synchronized (this) {
 			snapshot = new HashMap<Long, Obs>(saved);
 		}
-		for (Obs o : snapshot.values())
-			store.commitObservedTile(o.id, o.sx + offX, o.sy + offY, conf, o.v2WaterHash, o.v2WaterWeight, o.sha, mapSessionId);
+		for (Obs o : snapshot.values()) {
+			Coord f = a.toFerine(new Coord(o.sx, o.sy));
+			store.commitObservedTile(o.id, f.x, f.y, conf, o.v2WaterHash, o.v2WaterWeight, o.sha, mapSessionId);
+		}
 	}
 
 	/** Called when the manual v1 matcher resolves a confident Ferine coord for the player's grid. */
@@ -277,6 +283,66 @@ public final class GeolocManager {
 				});
 		} catch (Throwable t) {
 		}
+	}
+
+	// ---- Read-only anchor accessor (report §6) --------------------------------------
+	// Safe to call from any thread (render/UI included): each method takes one volatile
+	// snapshot of the anchor and never touches the DB. Unanchored sessions never report a
+	// Ferine coordinate — the throwing variants fail loudly rather than pass off a local
+	// coord as global (report §6.3).
+
+	/** True once this session has a confident global (Ferine) anchor. */
+	public boolean isAnchored() {
+		return anchor != null;
+	}
+
+	/** Confidence in [0,1] of the current anchor, or 0 if unanchored. */
+	public double anchorConfidence() {
+		SessionAnchor a = anchor;
+		return (a == null) ? 0.0 : a.confidence;
+	}
+
+	/** Source tag of the current anchor (e.g. {@code heartbeat_v1}, {@code ferine_index_v1}), or null. */
+	public String anchorSource() {
+		SessionAnchor a = anchor;
+		return (a == null) ? null : a.source;
+	}
+
+	/**
+	 * Convert a session grid-tile coord to its Ferine grid-tile coord.
+	 *
+	 * @throws IllegalStateException if the session is not anchored (never silently returns a
+	 *                               local coordinate as if it were global).
+	 */
+	public Coord sessionTileToFerine(Coord sessionTile) {
+		SessionAnchor a = anchor;
+		if (a == null)
+			throw new IllegalStateException("session is not anchored; cannot map to Ferine");
+		return a.toFerine(sessionTile);
+	}
+
+	/**
+	 * Inverse of {@link #sessionTileToFerine}.
+	 *
+	 * @throws IllegalStateException if the session is not anchored.
+	 */
+	public Coord ferineTileToSession(Coord ferineTile) {
+		SessionAnchor a = anchor;
+		if (a == null)
+			throw new IllegalStateException("session is not anchored; cannot map from Ferine");
+		return a.toSession(ferineTile);
+	}
+
+	/** Non-throwing {@link #sessionTileToFerine}: empty when the session is not anchored. */
+	public Optional<Coord> trySessionTileToFerine(Coord sessionTile) {
+		SessionAnchor a = anchor;
+		return (a == null) ? Optional.<Coord>empty() : Optional.of(a.toFerine(sessionTile));
+	}
+
+	/** Non-throwing {@link #ferineTileToSession}: empty when the session is not anchored. */
+	public Optional<Coord> tryFerineTileToSession(Coord ferineTile) {
+		SessionAnchor a = anchor;
+		return (a == null) ? Optional.<Coord>empty() : Optional.of(a.toSession(ferineTile));
 	}
 
 	private static BufferedImage copy(BufferedImage src) {
