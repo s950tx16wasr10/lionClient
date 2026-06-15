@@ -123,7 +123,7 @@ public final class SQLiteMasterMapStore implements MasterMapStore {
 	}
 
 	@Override
-	public synchronized SavedTile saveObservedTile(long sessionId, String gridName, int sessionX, int sessionY,
+	public synchronized SavedTile saveObservedTile(long sessionId, int layerId, String gridName, int sessionX, int sessionY,
 	                                               BufferedImage image, PermanentTerrainFingerprint fp) {
 		try {
 			byte[] png = pngBytes(image);
@@ -139,23 +139,24 @@ public final class SQLiteMasterMapStore implements MasterMapStore {
 				ps.executeUpdate();
 			}
 			try (PreparedStatement ps = conn.prepareStatement(
-					"INSERT INTO observed_tiles(session_id, grid_name, session_x, session_y, image_sha256, " +
+					"INSERT INTO observed_tiles(session_id, layer_id, grid_name, session_x, session_y, image_sha256, " +
 					"water_weight, water_hash, cliff_weight, cliff_hash, feature_richness, algorithm_version, " +
-					"first_seen_at, last_seen_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)", Statement.RETURN_GENERATED_KEYS)) {
+					"first_seen_at, last_seen_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)", Statement.RETURN_GENERATED_KEYS)) {
 				long t = now();
 				ps.setLong(1, sessionId);
-				ps.setString(2, gridName);
-				ps.setInt(3, sessionX);
-				ps.setInt(4, sessionY);
-				ps.setString(5, sha);
-				ps.setInt(6, fp == null ? 0 : fp.waterWeight);
-				if (fp == null) ps.setNull(7, java.sql.Types.INTEGER); else ps.setLong(7, fp.waterHash);
-				ps.setInt(8, fp == null ? 0 : fp.cliffWeight);
-				if (fp == null || fp.cliffWeight == 0) ps.setNull(9, java.sql.Types.INTEGER); else ps.setLong(9, fp.cliffHash);
-				ps.setDouble(10, fp == null ? 0.0 : fp.featureRichness);
-				ps.setInt(11, PermanentTerrainFingerprint.ALGORITHM_VERSION);
-				ps.setLong(12, t);
+				ps.setInt(2, layerId);
+				ps.setString(3, gridName);
+				ps.setInt(4, sessionX);
+				ps.setInt(5, sessionY);
+				ps.setString(6, sha);
+				ps.setInt(7, fp == null ? 0 : fp.waterWeight);
+				if (fp == null) ps.setNull(8, java.sql.Types.INTEGER); else ps.setLong(8, fp.waterHash);
+				ps.setInt(9, fp == null ? 0 : fp.cliffWeight);
+				if (fp == null || fp.cliffWeight == 0) ps.setNull(10, java.sql.Types.INTEGER); else ps.setLong(10, fp.cliffHash);
+				ps.setDouble(11, fp == null ? 0.0 : fp.featureRichness);
+				ps.setInt(12, PermanentTerrainFingerprint.ALGORITHM_VERSION);
 				ps.setLong(13, t);
+				ps.setLong(14, t);
 				ps.executeUpdate();
 				try (ResultSet keys = ps.getGeneratedKeys()) {
 					return new SavedTile(keys.next() ? keys.getLong(1) : -1, sha);
@@ -194,20 +195,21 @@ public final class SQLiteMasterMapStore implements MasterMapStore {
 	}
 
 	@Override
-	public synchronized void commitObservedTile(long observedId, int ferineX, int ferineY, double confidence,
+	public synchronized void commitObservedTile(long observedId, int layerId, int ferineX, int ferineY, double confidence,
 	                                            long waterHash, int waterWeight, String imageSha256, long sessionId) {
 		try {
-			// Mark the observation anchored + committed.
+			// Mark the observation anchored + committed (record the resolved layer/coord).
 			try (PreparedStatement ps = conn.prepareStatement(
-					"UPDATE observed_tiles SET ferine_x=?, ferine_y=?, anchor_confidence=?, committed=1, last_seen_at=? WHERE id=?")) {
-				ps.setInt(1, ferineX);
-				ps.setInt(2, ferineY);
-				ps.setDouble(3, confidence);
-				ps.setLong(4, now());
-				ps.setLong(5, observedId);
+					"UPDATE observed_tiles SET layer_id=?, ferine_x=?, ferine_y=?, anchor_confidence=?, committed=1, last_seen_at=? WHERE id=?")) {
+				ps.setInt(1, layerId);
+				ps.setInt(2, ferineX);
+				ps.setInt(3, ferineY);
+				ps.setDouble(4, confidence);
+				ps.setLong(5, now());
+				ps.setLong(6, observedId);
 				ps.executeUpdate();
 			}
-			// Look up the currently-selected global revision at this coord.
+			// Look up the currently-selected global revision at this (layer, coord).
 			String existingSha = null;
 			long existingWaterHash = 0;
 			boolean existingWaterHashSet = false;
@@ -216,9 +218,10 @@ public final class SQLiteMasterMapStore implements MasterMapStore {
 			try (PreparedStatement ps = conn.prepareStatement(
 					"SELECT g.selected_revision_id, r.image_sha256, r.water_hash, r.confidence " +
 					"FROM global_tiles g JOIN global_tile_revisions r ON r.id=g.selected_revision_id " +
-					"WHERE g.ferine_x=? AND g.ferine_y=?")) {
-				ps.setInt(1, ferineX);
-				ps.setInt(2, ferineY);
+					"WHERE g.layer_id=? AND g.ferine_x=? AND g.ferine_y=?")) {
+				ps.setInt(1, layerId);
+				ps.setInt(2, ferineX);
+				ps.setInt(3, ferineY);
 				try (ResultSet rs = ps.executeQuery()) {
 					if (rs.next()) {
 						existingRevId = rs.getLong(1);
@@ -230,57 +233,60 @@ public final class SQLiteMasterMapStore implements MasterMapStore {
 				}
 			}
 			if (existingSha == null) {
-				long revId = insertRevision(ferineX, ferineY, imageSha256, confidence, sessionId, observedId, waterHash, waterWeight, true);
+				long revId = insertRevision(layerId, ferineX, ferineY, imageSha256, confidence, sessionId, observedId, waterHash, waterWeight, true);
 				try (PreparedStatement ps = conn.prepareStatement(
-						"INSERT INTO global_tiles(ferine_x, ferine_y, selected_revision_id, first_seen_at, last_seen_at) VALUES(?,?,?,?,?)")) {
+						"INSERT INTO global_tiles(layer_id, ferine_x, ferine_y, selected_revision_id, first_seen_at, last_seen_at) VALUES(?,?,?,?,?,?)")) {
 					long t = now();
-					ps.setInt(1, ferineX);
-					ps.setInt(2, ferineY);
-					ps.setLong(3, revId);
-					ps.setLong(4, t);
+					ps.setInt(1, layerId);
+					ps.setInt(2, ferineX);
+					ps.setInt(3, ferineY);
+					ps.setLong(4, revId);
 					ps.setLong(5, t);
+					ps.setLong(6, t);
 					ps.executeUpdate();
 				}
 				return;
 			}
 			if (existingSha.equals(imageSha256)) {
-				touchGlobal(ferineX, ferineY);
+				touchGlobal(layerId, ferineX, ferineY);
 				return; // identical image, nothing to do but bump last_seen
 			}
 			// Different image at the same coord. Same permanent terrain -> revision; else conflict.
 			boolean permanentMatch = existingWaterHashSet && (Long.bitCount(existingWaterHash ^ waterHash) <= WATER_MATCH_TOLERANCE);
 			if (permanentMatch) {
 				boolean select = confidence >= existingConf;
-				long revId = insertRevision(ferineX, ferineY, imageSha256, confidence, sessionId, observedId, waterHash, waterWeight, select);
+				long revId = insertRevision(layerId, ferineX, ferineY, imageSha256, confidence, sessionId, observedId, waterHash, waterWeight, select);
 				if (select) {
 					try (PreparedStatement ps = conn.prepareStatement(
-							"UPDATE global_tiles SET selected_revision_id=?, last_seen_at=? WHERE ferine_x=? AND ferine_y=?")) {
+							"UPDATE global_tiles SET selected_revision_id=?, last_seen_at=? WHERE layer_id=? AND ferine_x=? AND ferine_y=?")) {
 						ps.setLong(1, revId);
 						ps.setLong(2, now());
-						ps.setInt(3, ferineX);
-						ps.setInt(4, ferineY);
+						ps.setInt(3, layerId);
+						ps.setInt(4, ferineX);
+						ps.setInt(5, ferineY);
 						ps.executeUpdate();
 					}
 				} else {
-					touchGlobal(ferineX, ferineY);
+					touchGlobal(layerId, ferineX, ferineY);
 				}
 			} else {
 				try (PreparedStatement ps = conn.prepareStatement(
-						"INSERT INTO tile_conflicts(ferine_x, ferine_y, existing_revision_id, incoming_observed_tile_id, " +
+						"INSERT INTO tile_conflicts(layer_id, ferine_x, ferine_y, existing_revision_id, incoming_observed_tile_id, " +
 						"existing_sha256, incoming_sha256, existing_confidence, incoming_confidence, source_session_id, " +
-						"reason, status, created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)")) {
-					ps.setInt(1, ferineX);
-					ps.setInt(2, ferineY);
-					ps.setLong(3, existingRevId);
-					ps.setLong(4, observedId);
-					ps.setString(5, existingSha);
-					ps.setString(6, imageSha256);
-					ps.setDouble(7, existingConf);
-					ps.setDouble(8, confidence);
-					ps.setLong(9, sessionId);
-					ps.setString(10, "permanent_feature_conflict");
-					ps.setString(11, "unresolved");
-					ps.setLong(12, now());
+						"reason, status, created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)")) {
+					ps.setInt(1, layerId);
+					ps.setInt(2, ferineX);
+					ps.setInt(3, ferineY);
+					ps.setLong(4, existingRevId);
+					ps.setLong(5, observedId);
+					ps.setString(6, existingSha);
+					ps.setString(7, imageSha256);
+					ps.setDouble(8, existingConf);
+					ps.setDouble(9, confidence);
+					ps.setLong(10, sessionId);
+					ps.setString(11, "permanent_feature_conflict");
+					ps.setString(12, "unresolved");
+					ps.setLong(13, now());
 					ps.executeUpdate();
 				}
 			}
@@ -289,22 +295,23 @@ public final class SQLiteMasterMapStore implements MasterMapStore {
 		}
 	}
 
-	private long insertRevision(int fx, int fy, String sha, double conf, long sessionId, long observedId,
+	private long insertRevision(int layerId, int fx, int fy, String sha, double conf, long sessionId, long observedId,
 	                            long waterHash, int waterWeight, boolean selected) throws SQLException {
 		try (PreparedStatement ps = conn.prepareStatement(
-				"INSERT INTO global_tile_revisions(ferine_x, ferine_y, image_sha256, confidence, source_session_id, " +
-				"source_observed_tile_id, water_hash, water_weight, created_at, selected) VALUES(?,?,?,?,?,?,?,?,?,?)",
+				"INSERT INTO global_tile_revisions(layer_id, ferine_x, ferine_y, image_sha256, confidence, source_session_id, " +
+				"source_observed_tile_id, water_hash, water_weight, created_at, selected) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
 				Statement.RETURN_GENERATED_KEYS)) {
-			ps.setInt(1, fx);
-			ps.setInt(2, fy);
-			ps.setString(3, sha);
-			ps.setDouble(4, conf);
-			ps.setLong(5, sessionId);
-			ps.setLong(6, observedId);
-			ps.setLong(7, waterHash);
-			ps.setInt(8, waterWeight);
-			ps.setLong(9, now());
-			ps.setInt(10, selected ? 1 : 0);
+			ps.setInt(1, layerId);
+			ps.setInt(2, fx);
+			ps.setInt(3, fy);
+			ps.setString(4, sha);
+			ps.setDouble(5, conf);
+			ps.setLong(6, sessionId);
+			ps.setLong(7, observedId);
+			ps.setLong(8, waterHash);
+			ps.setInt(9, waterWeight);
+			ps.setLong(10, now());
+			ps.setInt(11, selected ? 1 : 0);
 			ps.executeUpdate();
 			try (ResultSet keys = ps.getGeneratedKeys()) {
 				return keys.next() ? keys.getLong(1) : -1;
@@ -312,28 +319,30 @@ public final class SQLiteMasterMapStore implements MasterMapStore {
 		}
 	}
 
-	private void touchGlobal(int fx, int fy) throws SQLException {
+	private void touchGlobal(int layerId, int fx, int fy) throws SQLException {
 		try (PreparedStatement ps = conn.prepareStatement(
-				"UPDATE global_tiles SET last_seen_at=? WHERE ferine_x=? AND ferine_y=?")) {
+				"UPDATE global_tiles SET last_seen_at=? WHERE layer_id=? AND ferine_x=? AND ferine_y=?")) {
 			ps.setLong(1, now());
-			ps.setInt(2, fx);
-			ps.setInt(3, fy);
+			ps.setInt(2, layerId);
+			ps.setInt(3, fx);
+			ps.setInt(4, fy);
 			ps.executeUpdate();
 		}
 	}
 
 	@Override
-	public synchronized List<MapTileImage> loadGlobalTilesInRange(int minX, int minY, int maxX, int maxY) {
+	public synchronized List<MapTileImage> loadGlobalTilesInRange(int layerId, int minX, int minY, int maxX, int maxY) {
 		List<MapTileImage> out = new ArrayList<MapTileImage>();
 		try (PreparedStatement ps = conn.prepareStatement(
 				"SELECT g.ferine_x, g.ferine_y, t.tile_data, r.confidence FROM global_tiles g " +
 				"JOIN global_tile_revisions r ON r.id=g.selected_revision_id " +
 				"JOIN tile_images t ON t.sha256=r.image_sha256 " +
-				"WHERE g.ferine_x BETWEEN ? AND ? AND g.ferine_y BETWEEN ? AND ?")) {
-			ps.setInt(1, minX);
-			ps.setInt(2, maxX);
-			ps.setInt(3, minY);
-			ps.setInt(4, maxY);
+				"WHERE g.layer_id=? AND g.ferine_x BETWEEN ? AND ? AND g.ferine_y BETWEEN ? AND ?")) {
+			ps.setInt(1, layerId);
+			ps.setInt(2, minX);
+			ps.setInt(3, maxX);
+			ps.setInt(4, minY);
+			ps.setInt(5, maxY);
 			try (ResultSet rs = ps.executeQuery()) {
 				while (rs.next())
 					out.add(new MapTileImage(rs.getInt(1), rs.getInt(2), rs.getBytes(3), rs.getDouble(4)));

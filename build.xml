@@ -198,6 +198,7 @@
       <arg value="haven.CoordTest" />
       <arg value="haven.UtilsHexTest" />
       <arg value="haven.SessionAnchorTest" />
+      <arg value="haven.geoloc.MapLayerTest" />
       <arg value="haven.geoloc.SQLiteSchemaMigratorTest" />
     </java>
   </target>

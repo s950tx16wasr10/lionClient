@@ -2,6 +2,7 @@ package haven;
 
 import haven.geoloc.BlueMaskPreprocessor;
 import haven.geoloc.Geoloc;
+import haven.geoloc.MapLayer;
 import haven.geoloc.MapTileData;
 import haven.geoloc.MasterMap;
 import haven.geoloc.MasterMapStore;
@@ -72,8 +73,9 @@ public final class GeolocManager {
 		final long v1Hash;       // legacy pHash, matches geoloc.dat (0 if computed post-lock)
 		final int v1Weight;
 		final int sx, sy;
+		final int layerId;       // MapLayer: surface (0) or cave-unknown (99); see fromGridName
 
-		Obs(long id, String sha, long v2WaterHash, int v2WaterWeight, long v1Hash, int v1Weight, int sx, int sy) {
+		Obs(long id, String sha, long v2WaterHash, int v2WaterWeight, long v1Hash, int v1Weight, int sx, int sy, int layerId) {
 			this.id = id;
 			this.sha = sha;
 			this.v2WaterHash = v2WaterHash;
@@ -82,6 +84,7 @@ public final class GeolocManager {
 			this.v1Weight = v1Weight;
 			this.sx = sx;
 			this.sy = sy;
+			this.layerId = layerId;
 		}
 	}
 
@@ -128,24 +131,29 @@ public final class GeolocManager {
 					MasterMapStore store = MasterMap.instance().store();
 					if (store == null)
 						return;
+					int layerId = MapLayer.fromGridName(mnm);   // surface (mnm!=null) or cave-unknown
 					PermanentTerrainFingerprint fp = TileFingerprintService.fingerprintPermanent(snap);
-					MasterMapStore.SavedTile st = store.saveObservedTile(mapSessionId, mnm, sx, sy, snap, fp);
+					MasterMapStore.SavedTile st = store.saveObservedTile(mapSessionId, layerId, mnm, sx, sy, snap, fp);
 					SessionAnchor a = anchor;   // single read; the worker is the only mutator
 					long v1h = 0;
 					int v1w = 0;
-					if (a == null) {   // v1 needed only for the pre-lock heartbeat
+					if (a == null && MapLayer.isSurface(layerId)) {   // v1/geoloc.dat is surface-only; only the heartbeat needs it
 						MapTileData v1 = Geoloc.getHash(BlueMaskPreprocessor.process(snap));
 						v1h = v1.hash;
 						v1w = v1.weight;
 					}
-					Obs obs = new Obs(st.observedId, st.imageSha256, fp.waterHash, fp.waterWeight, v1h, v1w, sx, sy);
+					Obs obs = new Obs(st.observedId, st.imageSha256, fp.waterHash, fp.waterWeight, v1h, v1w, sx, sy, layerId);
 					synchronized (GeolocManager.this) {
 						saved.put(k, obs);
 					}
 					if (a != null) {
-						Coord f = a.toFerine(new Coord(sx, sy));
-						store.commitObservedTile(obs.id, f.x, f.y, DERIVED_CONFIDENCE,
-								obs.v2WaterHash, obs.v2WaterWeight, obs.sha, mapSessionId);
+						// Anchored: commit only layers allowed to go global (report §8.4/§11.6).
+						// Cave-unknown stays a local observation; the surface anchor can't place it.
+						if (MapLayer.isGloballyCommitAllowed(layerId)) {
+							Coord f = a.toFerine(new Coord(sx, sy));
+							store.commitObservedTile(obs.id, layerId, f.x, f.y, DERIVED_CONFIDENCE,
+									obs.v2WaterHash, obs.v2WaterWeight, obs.sha, mapSessionId);
+						}
 					} else {
 						attemptLock(store);
 					}
@@ -170,7 +178,7 @@ public final class GeolocManager {
 		List<Obs> water = new ArrayList<Obs>();
 		synchronized (this) {
 			for (Obs o : saved.values())
-				if (o.v1Weight > 0)
+				if (o.v1Weight > 0 && MapLayer.isSurface(o.layerId))   // geoloc.dat anchors the surface only
 					water.add(o);
 		}
 		if (water.size() < HB_MIN_TILES)
@@ -236,8 +244,10 @@ public final class GeolocManager {
 			snapshot = new HashMap<Long, Obs>(saved);
 		}
 		for (Obs o : snapshot.values()) {
+			if (!MapLayer.isGloballyCommitAllowed(o.layerId))
+				continue;   // cave-unknown etc. stays local even after a surface anchor
 			Coord f = a.toFerine(new Coord(o.sx, o.sy));
-			store.commitObservedTile(o.id, f.x, f.y, conf, o.v2WaterHash, o.v2WaterWeight, o.sha, mapSessionId);
+			store.commitObservedTile(o.id, o.layerId, f.x, f.y, conf, o.v2WaterHash, o.v2WaterWeight, o.sha, mapSessionId);
 		}
 	}
 

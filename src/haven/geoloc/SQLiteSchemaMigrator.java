@@ -30,11 +30,12 @@ import java.sql.Statement;
  *       (layer/segment/island) guarded by {@link #columnExists}.</li>
  *   <li>v5 — rebuild {@code global_tiles} and {@code global_tile_revisions} to carry
  *       {@code layer_id} (existing rows copied at {@code layer_id = 0}).</li>
+ *   <li>v6 — layer-aware {@code tile_conflicts} (report §8.5; omitted from the §4 list).</li>
  * </ul>
  */
 final class SQLiteSchemaMigrator {
 	/** Highest schema version this build knows how to produce. */
-	static final int TARGET_VERSION = 5;
+	static final int TARGET_VERSION = 6;
 
 	private final Connection db;
 
@@ -52,6 +53,7 @@ final class SQLiteSchemaMigrator {
 		if (version < 3) step(3);
 		if (version < 4) step(4);
 		if (version < 5) step(5);
+		if (version < 6) step(6);
 		setMetadata("schema_version", String.valueOf(getUserVersion()));
 	}
 
@@ -65,6 +67,7 @@ final class SQLiteSchemaMigrator {
 				case 3: migrateToV3(); break;
 				case 4: migrateToV4(); break;
 				case 5: migrateToV5(); break;
+				case 6: migrateToV6(); break;
 				default: throw new SQLException("unknown migration target v" + target);
 			}
 			setUserVersion(target);
@@ -313,6 +316,15 @@ final class SQLiteSchemaMigrator {
 		verifyCount("global_tiles_new", tileCount, "global_tiles");
 		exec("DROP TABLE global_tiles");
 		exec("ALTER TABLE global_tiles_new RENAME TO global_tiles");
+	}
+
+	// ---- v6: layer-aware tile_conflicts -----------------------------------------------
+
+	private void migrateToV6() throws SQLException {
+		// Report §8.5 requires every spatial table to carry layer_id; tile_conflicts (which
+		// stores ferine_x/y) was omitted from the §4 migration list. Add it with Phase 3.
+		addColumn("tile_conflicts", "layer_id", "INTEGER NOT NULL DEFAULT 0");
+		exec("CREATE INDEX IF NOT EXISTS idx_conflicts_coord ON tile_conflicts(layer_id, ferine_x, ferine_y)");
 	}
 
 	// ---- helpers ----------------------------------------------------------------------

@@ -130,6 +130,7 @@ public class SQLiteSchemaMigratorTest {
 			assertTrue(hasColumn(c, "global_tile_revisions", "layer_id"));
 			assertTrue(hasColumn(c, "global_tile_revisions", "cliff_hash"));
 			assertTrue(hasColumn(c, "global_tile_revisions", "source_segment_id"));
+			assertTrue(hasColumn(c, "tile_conflicts", "layer_id")); // v6: report §8.5
 			assertEquals(2, scalar(c, "SELECT count(*) FROM global_tiles WHERE layer_id=0"));
 			assertEquals(500, scalar(c, "SELECT ferine_x FROM global_tiles WHERE selected_revision_id=1"));
 
