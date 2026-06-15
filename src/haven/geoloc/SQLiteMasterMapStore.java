@@ -30,7 +30,8 @@ import javax.imageio.ImageIO;
  * cliffs only become meaningful once a cliff-aware basemap index exists.
  */
 public final class SQLiteMasterMapStore implements MasterMapStore {
-	public static final int SCHEMA_VERSION = 2;
+	/** Target schema version; owned by {@link SQLiteSchemaMigrator} via {@code PRAGMA user_version}. */
+	public static final int SCHEMA_VERSION = SQLiteSchemaMigrator.TARGET_VERSION;
 	/** Max water-hash Hamming distance still considered "same permanent terrain". */
 	private static final int WATER_MATCH_TOLERANCE = 10;
 
@@ -61,74 +62,15 @@ public final class SQLiteMasterMapStore implements MasterMapStore {
 		return new File(System.getProperty("user.home"), ".lionclient/maps/master_map.sqlite");
 	}
 
-	// NOTE: pre-release schema. Only CREATE-IF-NOT-EXISTS is done here; bumping
-	// SCHEMA_VERSION on an existing DB needs ALTER migrations (added when there is real
-	// user data). For now the test DB is disposable, so it is recreated on a version bump.
+	/**
+	 * Bring the schema up to date via the real {@code PRAGMA user_version} migrator. The
+	 * connection is shared, so guard it; migrations are transactional and preserve existing
+	 * rows (failures roll back and propagate — the DB is never reset or deleted).
+	 */
 	private void migrate() throws SQLException {
-		String[] ddl = {
-			"CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
-			"CREATE TABLE IF NOT EXISTS map_sessions (" +
-				"id INTEGER PRIMARY KEY AUTOINCREMENT, session_uuid TEXT NOT NULL UNIQUE, " +
-				"account_label TEXT, character_name TEXT, world_id TEXT NOT NULL DEFAULT 'legacy', " +
-				"started_at INTEGER NOT NULL, ended_at INTEGER, " +
-				"anchor_status TEXT NOT NULL DEFAULT 'unanchored', anchor_confidence REAL NOT NULL DEFAULT 0.0, " +
-				"anchor_offset_x INTEGER, anchor_offset_y INTEGER, anchor_source TEXT, " +
-				"anchor_locked INTEGER NOT NULL DEFAULT 0)",
-			"CREATE TABLE IF NOT EXISTS tile_images (" +
-				"sha256 TEXT PRIMARY KEY, tile_data BLOB NOT NULL, format TEXT NOT NULL DEFAULT 'png', " +
-				"width INTEGER NOT NULL, height INTEGER NOT NULL, created_at INTEGER NOT NULL)",
-			"CREATE TABLE IF NOT EXISTS observed_tiles (" +
-				"id INTEGER PRIMARY KEY AUTOINCREMENT, session_id INTEGER NOT NULL, " +
-				"session_x INTEGER NOT NULL, session_y INTEGER NOT NULL, grid_name TEXT, image_sha256 TEXT NOT NULL, " +
-				"water_weight INTEGER NOT NULL DEFAULT 0, water_hash INTEGER, " +
-				"cliff_weight INTEGER NOT NULL DEFAULT 0, cliff_hash INTEGER, " +
-				"feature_richness REAL NOT NULL DEFAULT 0.0, algorithm_version INTEGER NOT NULL DEFAULT 2, " +
-				"ferine_x INTEGER, ferine_y INTEGER, anchor_confidence REAL NOT NULL DEFAULT 0.0, " +
-				"committed INTEGER NOT NULL DEFAULT 0, first_seen_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL)",
-			"CREATE TABLE IF NOT EXISTS global_tile_revisions (" +
-				"id INTEGER PRIMARY KEY AUTOINCREMENT, ferine_x INTEGER NOT NULL, ferine_y INTEGER NOT NULL, " +
-				"image_sha256 TEXT NOT NULL, confidence REAL NOT NULL, source_session_id INTEGER, " +
-				"source_observed_tile_id INTEGER, water_hash INTEGER, water_weight INTEGER, " +
-				"created_at INTEGER NOT NULL, selected INTEGER NOT NULL DEFAULT 0)",
-			"CREATE TABLE IF NOT EXISTS global_tiles (" +
-				"ferine_x INTEGER NOT NULL, ferine_y INTEGER NOT NULL, selected_revision_id INTEGER NOT NULL, " +
-				"first_seen_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL, PRIMARY KEY(ferine_x, ferine_y))",
-			"CREATE TABLE IF NOT EXISTS session_anchor_candidates (" +
-				"id INTEGER PRIMARY KEY AUTOINCREMENT, session_id INTEGER NOT NULL, offset_x INTEGER NOT NULL, " +
-				"offset_y INTEGER NOT NULL, confidence REAL NOT NULL, supporting_tiles INTEGER NOT NULL, " +
-				"conflicting_tiles INTEGER NOT NULL, score REAL NOT NULL, source TEXT NOT NULL, " +
-				"status TEXT NOT NULL DEFAULT 'candidate', created_at INTEGER NOT NULL)",
-			"CREATE TABLE IF NOT EXISTS tile_conflicts (" +
-				"id INTEGER PRIMARY KEY AUTOINCREMENT, ferine_x INTEGER NOT NULL, ferine_y INTEGER NOT NULL, " +
-				"existing_revision_id INTEGER, incoming_observed_tile_id INTEGER, existing_sha256 TEXT, " +
-				"incoming_sha256 TEXT NOT NULL, existing_confidence REAL, incoming_confidence REAL NOT NULL, " +
-				"source_session_id INTEGER, reason TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'unresolved', " +
-				"created_at INTEGER NOT NULL)",
-			"CREATE INDEX IF NOT EXISTS idx_observed_session_coord ON observed_tiles(session_id, session_x, session_y)",
-			"CREATE INDEX IF NOT EXISTS idx_observed_ferine_coord ON observed_tiles(ferine_x, ferine_y)",
-			"CREATE INDEX IF NOT EXISTS idx_revisions_coord ON global_tile_revisions(ferine_x, ferine_y)",
-		};
 		synchronized (this) {
-			try (Statement st = conn.createStatement()) {
-				for (String sql : ddl)
-					st.execute(sql);
-			}
-			try (PreparedStatement ps = conn.prepareStatement("INSERT OR IGNORE INTO metadata(key, value) VALUES(?, ?)")) {
-				seed(ps, "schema_version", String.valueOf(SCHEMA_VERSION));
-				seed(ps, "coordinate_system", "ferine-legacy-tile-v1");
-				seed(ps, "basemap_required", "false");
-				seed(ps, "basemap_mode", "none");
-				seed(ps, "canonical_anchor_features", "water"); // becomes "water,cliff" with a basemap
-				seed(ps, "legacy_hash_algorithm_version", String.valueOf(TileFingerprint.ALGO_LEGACY));
-				seed(ps, "permanent_fingerprint_algorithm_version", String.valueOf(PermanentTerrainFingerprint.ALGORITHM_VERSION));
-			}
+			new SQLiteSchemaMigrator(conn).migrate();
 		}
-	}
-
-	private static void seed(PreparedStatement ps, String k, String v) throws SQLException {
-		ps.setString(1, k);
-		ps.setString(2, v);
-		ps.executeUpdate();
 	}
 
 	@Override
