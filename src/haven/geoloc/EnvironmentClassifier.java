@@ -36,28 +36,27 @@ public final class EnvironmentClassifier {
 
 		// --- mnm == null: classify the non-surface space (handoff §7) ---
 
-		// Cave: mine floor or a cave transition object is the strongest disambiguator (§5.6/§7.6).
-		if (ev.mineFloor || ev.caveTransition)
-			return new Classification(EnvironmentKind.CAVE_UNKNOWN,
-					(ev.mineFloor && ev.caveTransition) ? 0.9 : 0.8, "cave_evidence");
-
-		// Cellar: a cellar structure, or stone floor + a stair leading up (§5.3/§7.5).
-		if (ev.cellarStructure || (ev.stoneFloor && ev.stairUp && !ev.innStructure))
-			return new Classification(EnvironmentKind.CELLAR,
-					ev.cellarStructure ? 0.85 : 0.65, "cellar_evidence");
-
-		// Interior upper floor: interior evidence + a stair leading down, not a cellar (§5.4/§7.4).
-		if ((ev.woodFloor || ev.innStructure) && ev.stairDown)
-			return new Classification(EnvironmentKind.INTERIOR_UPPER, 0.8, "interior_upper_evidence");
-
-		// Interior (ground / unknown): wood floor or interior structure (§5.2/§7.3). Don't
-		// overclassify ground vs unknown from wood floor alone — only call it ground when the
-		// player entered from the surface (i.e. through a door) with no stairs present.
+		// A wood floor (or an inn/interior stair) is definitively a BUILDING interior — never a
+		// cellar or cave — so it takes priority (a cellar entrance door on the ground floor must
+		// not turn the ground floor into a "cellar"; live-probe correction). §5.2/§7.3/§7.4.
 		if (ev.woodFloor || ev.innStructure) {
-			if (ev.enteredFromSurface && !ev.stairUp && !ev.stairDown)
+			if (ev.stairDown)
+				return new Classification(EnvironmentKind.INTERIOR_UPPER, 0.8, "interior_upper_evidence");
+			if (ev.enteredFromSurface && !ev.stairUp)
 				return new Classification(EnvironmentKind.INTERIOR_GROUND, 0.7, "interior_ground_evidence");
 			return new Classification(EnvironmentKind.INTERIOR_UNKNOWN, 0.75, "interior_evidence");
 		}
+
+		// Cellar: a cellar structure (the cellar stairs), or stone floor + a stair up (§5.3/§7.5).
+		// Checked before cave so a building cellar with a mine-like floor stays a cellar.
+		if (ev.cellarStructure || (ev.stoneFloor && ev.stairUp))
+			return new Classification(EnvironmentKind.CELLAR,
+					ev.cellarStructure ? 0.85 : 0.65, "cellar_evidence");
+
+		// Cave: mine floor or a cave transition object, with no building/cellar context (§5.6/§7.6).
+		if (ev.mineFloor || ev.caveTransition)
+			return new Classification(EnvironmentKind.CAVE_UNKNOWN,
+					(ev.mineFloor && ev.caveTransition) ? 0.9 : 0.8, "cave_evidence");
 
 		// Not enough evidence (§7.2).
 		return new Classification(EnvironmentKind.NON_SURFACE_UNKNOWN, 0.4, "insufficient_evidence");

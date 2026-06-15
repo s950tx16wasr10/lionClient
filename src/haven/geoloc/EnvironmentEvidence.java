@@ -98,8 +98,9 @@ public final class EnvironmentEvidence {
 			stairUp = true;
 			add("contained_stair_up", "stairs-cellar", gobResource, 0.85);
 		} else if (gobResource.startsWith(GOB_DOOR_CELLAR)) {
-			cellarStructure = true;
-			add("known_cellar", "door-cellar", gobResource, 0.7);
+			// A cellar DOOR sits on the ground floor (the entrance to a cellar), not inside the
+			// cellar — so it must NOT classify the current floor as a cellar. Record only.
+			add("known_cellar_door", "door-cellar", gobResource, 0.4);
 		} else if (gobResource.startsWith(GOB_STAIRS_INN_DOWN)) {
 			innStructure = true;
 			stairDown = true;

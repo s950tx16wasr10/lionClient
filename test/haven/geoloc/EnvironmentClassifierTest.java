@@ -48,6 +48,27 @@ public class EnvironmentClassifierTest {
 	}
 
 	@Test
+	public void woodFloorWithCellarDoorIsStillInterior() {
+		// Live regression: an inn ground floor has both an up-stair and a cellar DOOR nearby; it
+		// must classify as interior, not cellar (the door is the cellar entrance, not the cellar).
+		EnvironmentEvidence e = ev(false);
+		e.addTile("gfx/tiles/floor-wood/floor-wood");
+		e.addGob("gfx/arch/stairs-inn");
+		e.addGob("gfx/arch/door-cellar");
+		EnvironmentKind k = EnvironmentClassifier.classify(e).kind;
+		assertTrue("interior, not cellar", k == EnvironmentKind.INTERIOR_UNKNOWN || k == EnvironmentKind.INTERIOR_GROUND);
+	}
+
+	@Test
+	public void cellarStairsOverrideMineFloor() {
+		// Live regression: an inn cellar has a mine-like floor + cellar stairs -> CELLAR, not cave.
+		EnvironmentEvidence e = ev(false);
+		e.addTile("gfx/tiles/floor-mine/mine");
+		e.addGob("gfx/arch/stairs-cellar");
+		assertEquals(EnvironmentKind.CELLAR, EnvironmentClassifier.classify(e).kind);
+	}
+
+	@Test
 	public void mineFloorIsCaveUnknownAndNonCommittable() {
 		EnvironmentEvidence e = ev(false);
 		e.addTile("gfx/tiles/floor-mine/mine");
