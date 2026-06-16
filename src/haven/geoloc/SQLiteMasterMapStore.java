@@ -499,7 +499,7 @@ public final class SQLiteMasterMapStore implements MasterMapStore {
 				"p.privacy_class, p.exportable, " +
 				"(SELECT group_concat(t.slug, ',') FROM poi_tags pt JOIN map_tags t ON t.id=pt.tag_id WHERE pt.poi_id=p.id) AS tags " +
 				"FROM pois p LEFT JOIN map_groups ug ON ug.id=p.user_group_id LEFT JOIN map_groups cg ON cg.id=p.catalog_group_id " +
-				"ORDER BY p.last_seen_at DESC")) {
+				"WHERE COALESCE(p.hidden,0)=0 ORDER BY p.last_seen_at DESC")) {
 			try (ResultSet rs = ps.executeQuery()) {
 				while (rs.next()) {
 					int fx = rs.getInt(5); boolean fxNull = rs.wasNull();
