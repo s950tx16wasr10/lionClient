@@ -773,14 +773,23 @@ public class MasterMapWindow extends Window {
 		return img;
 	}
 
+	/** Per-marker class gate: claim objects -> Claims box, travel nodes -> Travel box, else Auto-POIs box. */
+	private boolean poiClassVisible(haven.geoloc.PoiSummary p) {
+		haven.geoloc.AutoPoiCatalog.Entry e = haven.geoloc.AutoPoiCatalog.byResource(p.resource);
+		String sub = (e != null) ? e.subsystem : haven.geoloc.AutoPoiCatalog.AUTO_POI;
+		if (haven.geoloc.AutoPoiCatalog.CLAIM_OBJECT.equals(sub)) return (paletteOn[P_CLAIMS]);
+		if (haven.geoloc.AutoPoiCatalog.TRAVEL_NODE.equals(sub)) return (paletteOn[P_TRAVEL]);
+		return (paletteOn[P_AUTOPOI]);
+	}
+
 	/** Draw Auto-POI/claim/travel markers on the canvas — visible in any tab, gated by the layer palette. */
 	private void drawPoiOverlay(GOut g, GOut mg, double cxs, double cys, double tz) {
 		poiMarkerHits.clear();
-		if (!paletteOn[P_AUTOPOI] || browsing() || !anchored())
+		if (browsing() || !anchored() || !(paletteOn[P_AUTOPOI] || paletteOn[P_CLAIMS] || paletteOn[P_TRAVEL]))
 			return;
 		List<haven.geoloc.PoiSummary> ms = marks;
 		for (haven.geoloc.PoiSummary p : ms) {
-			if (p.ferineX == null || p.layerId != activeLayer || !markMatches(p))
+			if (p.ferineX == null || p.layerId != activeLayer || !markMatches(p) || !poiClassVisible(p))
 				continue;
 			int sx = (int) Math.round(cxs + (p.ferineX + 0.5 - viewCx) * tz);
 			int sy = (int) Math.round(cys + (p.ferineY + 0.5 - viewCy) * tz);
