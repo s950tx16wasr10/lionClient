@@ -72,7 +72,8 @@ public final class AutoPoiCatalog {
 		put(m, "cavein_w", "Cave Entrance (W)", "gfx/terobjs/ridges/cavein-w", AUTO_POI, PUBLIC, true, true);
 		put(m, "caveout_n", "Cave Exit (N)", "gfx/terobjs/ridges/caveout-n", AUTO_POI, PUBLIC, true, true);
 		put(m, "caveout_w", "Cave Exit (W)", "gfx/terobjs/ridges/caveout-w", AUTO_POI, PUBLIC, true, true);
-		put(m, "runestone", "Runestone", "gfx/terobjs/runestone", AUTO_POI, PUBLIC, true, true);
+		// Runestone: not auto-detected by default (corrected handoff §8.1) — manual-pin only.
+		put(m, "runestone", "Runestone", "gfx/terobjs/runestone", AUTO_POI, PUBLIC, true, false);
 		put(m, "well", "Well", "gfx/terobjs/well", AUTO_POI, PUBLIC, true, true);
 		// Crossroads: travel node + POI; public but village-sensitive — export cautiously (kept on).
 		put(m, "crossroads", "Crossroads", "gfx/terobjs/crossroads", TRAVEL_NODE, PUBLIC, true, true);
@@ -82,9 +83,11 @@ public final class AutoPoiCatalog {
 		put(m, "roadsign", "Roadsign", "gfx/terobjs/items/roadsign", TRAVEL_NODE, PUBLIC, true, false); // B6 probe
 		put(m, "sign", "Sign", "gfx/arch/sign", AUTO_POI, PUBLIC, false, false);
 
-		// --- Private-sensitive: detect on, export OFF by default (report §12.9). ---
-		put(m, "hearth", "Hearth", "gfx/terobjs/hearth", AUTO_POI, PRIVATE, false, true);
-		put(m, "hearth_play", "Hearth (active)", "gfx/terobjs/hearth-play", AUTO_POI, PRIVATE, false, true);
+		// --- Private home objects: NOT auto-detected by default (corrected handoff §8.2) — private
+		//     travel/home concept only, never exported, never shown as a public POI. Manual-pin only. ---
+		put(m, "hearth", "Hearth", "gfx/terobjs/hearth", AUTO_POI, PRIVATE, false, false);
+		put(m, "hearth_play", "Hearth (active)", "gfx/terobjs/hearth-play", AUTO_POI, PRIVATE, false, false);
+		// --- Claim objects: detect on, export OFF by default (report §12.9). ---
 		put(m, "claim", "Personal Claim", "gfx/terobjs/claim", CLAIM_OBJECT, PRIVATE, false, true);
 		put(m, "vclaim", "Village Idol", "gfx/terobjs/vclaim", CLAIM_OBJECT, PRIVATE, false, true);
 		put(m, "cstatue", "City Statue", "gfx/terobjs/cstatue", CLAIM_OBJECT, PRIVATE, false, true);

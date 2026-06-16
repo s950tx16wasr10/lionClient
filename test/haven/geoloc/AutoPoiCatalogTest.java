@@ -30,9 +30,8 @@ public class AutoPoiCatalogTest {
 	}
 
 	@Test
-	public void privateResourcesDetectedButNotExportable() {
-		String[] priv = {"gfx/terobjs/hearth", "gfx/terobjs/hearth-play", "gfx/terobjs/claim",
-			"gfx/terobjs/vclaim", "gfx/terobjs/cstatue", "gfx/terobjs/vstand"};
+	public void privateClaimObjectsDetectedButNotExportable() {
+		String[] priv = {"gfx/terobjs/claim", "gfx/terobjs/vclaim", "gfx/terobjs/cstatue", "gfx/terobjs/vstand"};
 		for (String res : priv) {
 			AutoPoiCatalog.Entry e = AutoPoiCatalog.byResource(res);
 			assertNotNull(res, e);
@@ -40,6 +39,20 @@ public class AutoPoiCatalogTest {
 			assertFalse(res + " should not export by default", e.exportableDefault);
 			assertTrue(res + " should be detected by default", e.autoDetectDefault);
 		}
+	}
+
+	@Test
+	public void runestoneAndHearthNotAutoDetectedByDefault() {
+		// Corrected handoff §8: runestone + hearth/hearth-play are manual-pin only, off by default.
+		for (String res : new String[] {"gfx/terobjs/runestone", "gfx/terobjs/hearth", "gfx/terobjs/hearth-play"}) {
+			AutoPoiCatalog.Entry e = AutoPoiCatalog.byResource(res);
+			assertNotNull(res, e);
+			assertFalse(res + " must NOT be auto-detected by default", e.autoDetectDefault);
+			assertNull(res + " must not match the default-on scan", AutoPoiCatalog.matchAutoDetect(res, null));
+		}
+		// hearth stays private + non-exportable even though it is no longer auto-detected.
+		assertTrue(AutoPoiCatalog.byResource("gfx/terobjs/hearth").isPrivate());
+		assertFalse(AutoPoiCatalog.byResource("gfx/terobjs/hearth").exportableDefault);
 	}
 
 	@Test
