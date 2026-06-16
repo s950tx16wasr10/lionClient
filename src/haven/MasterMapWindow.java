@@ -49,6 +49,9 @@ public class MasterMapWindow extends Window {
 	private static final int[] LAYER_IDS = {0, 1, 2, 3, 4, 5, 81, 99};
 	private static final String[] DEFAULT_GROUPS = {"Mines", "Caves", "Travel", "Claims", "Resources", "Private", "User Pins"};
 	private static final String[] MARK_TAGS = {"private", "export-off", "unresolved", "needs-review", "cave", "surface"};
+	// Layer Palette — what renders on the map (handoff §2.1/§5.1); separate from the cave-level layer.
+	private static final String[] PALETTE = {"Tiles", "Auto-POIs", "Claims", "Travel", "Pins", "Issues", "Labels"};
+	static final int P_TILES = 0, P_AUTOPOI = 1, P_CLAIMS = 2, P_TRAVEL = 3, P_PINS = 4, P_ISSUES = 5, P_LABELS = 6;
 	private static final Color GRID = new Color(0xC1, 0x9A, 0x3E, 26);
 
 	// persisted UI state
@@ -108,9 +111,12 @@ public class MasterMapWindow extends Window {
 	static final int POI_ICON = 20;
 	private final List<long[]> poiMarkerHits = new ArrayList<long[]>(); // [poiId, x, y, w, h] in client space
 	private long hoveredPoiId = -1;
-	private boolean autoPoiLayerVisible = true; // becomes a Layer-Palette checkbox in the palette pass
 	private int markRefreshTick = 0;
 	private static final Map<String, Tex> POI_ICONS = new HashMap<String, Tex>();
+	// Layer Palette visibility (persisted): Tiles/Auto-POIs/Claims/Travel/Pins/Issues on, Labels off.
+	private final boolean[] paletteOn = {true, true, true, true, true, true, false};
+	private final List<int[]> paletteHits = new ArrayList<int[]>(); // [paletteIdx, x, y, w, h]
+	private static Tex chkBox, chkMark; // native checkbox textures, lazily loaded
 
 	// selection (right-hand inspector)
 	private int selType = 0; // 0 = none, 1 = tile
@@ -131,6 +137,8 @@ public class MasterMapWindow extends Window {
 		leftExpanded = prefBool("mastermap_left_expanded", true);
 		rightExpanded = prefBool("mastermap_right_expanded", true);
 		activeMode = clamp(prefInt("mastermap_mode", M_OVERVIEW), 0, MODES.length - 1);
+		for (int i = 0; i < paletteOn.length; i++)
+			paletteOn[i] = prefBool("mastermap_pal_" + i, paletteOn[i]);
 		Coord scr = MainFrame.getInnerSize();
 		int dw = (scr != null) ? Math.min(WIN_DEF_W, scr.x - 40) : WIN_DEF_W;
 		int dh = (scr != null) ? Math.min(WIN_DEF_H, scr.y - 60) : WIN_DEF_H;
@@ -400,6 +408,7 @@ public class MasterMapWindow extends Window {
 		sessionRowHits.clear();
 		filtHits.clear();
 		markRowHits.clear();
+		paletteHits.clear();
 		if (!leftExpanded) {
 			MasterMapTheme.wood(g, leftX + 3, bodyY + 6, 22, 22, ">", false);
 			return;
@@ -408,8 +417,11 @@ public class MasterMapWindow extends Window {
 		MasterMapTheme.text(g, MODES[activeMode], leftX + 10, bodyY + 9, MasterMapTheme.GOLD);
 		MasterMapTheme.wood(g, leftX + leftW - 26, bodyY + 6, 20, 20, "<", false);
 		MasterMapTheme.divider(g, leftX + 8, bodyY + 30, leftW - 16);
+		// Layer Palette: what renders on the map (always visible; separate from the cave-level layer)
+		int palBottom = drawPalette(g, leftX, bodyY + 36, leftW);
+		MasterMapTheme.divider(g, leftX + 8, palBottom + 2, leftW - 16);
 		// mode rail (vertical list — no abbreviations, no busy all-sections sidebar)
-		int ry = bodyY + 36;
+		int ry = palBottom + 10;
 		for (int i = 0; i < MODES.length; i++) {
 			boolean active = (i == activeMode);
 			int rh = 24;
@@ -428,6 +440,37 @@ public class MasterMapWindow extends Window {
 		g.chcolor(MasterMapTheme.WOOD_DARK);
 		g.frect(new Coord(leftX + leftW - RESIZER_W, bodyY), new Coord(RESIZER_W, bodyH));
 		g.chcolor();
+	}
+
+	private static Tex chkbox() {
+		if (chkBox == null) { try { chkBox = Resource.loadtex("gfx/hud/chkbox"); } catch (Throwable t) { } }
+		return (chkBox);
+	}
+
+	private static Tex chkmark() {
+		if (chkMark == null) { try { chkMark = Resource.loadtex("gfx/hud/chkmark"); } catch (Throwable t) { } }
+		return (chkMark);
+	}
+
+	/** Draw the "Show on Map" Layer Palette using the native checkbox textures; record toggle hits. Returns the bottom y. */
+	private int drawPalette(GOut g, int x, int y, int w) {
+		MasterMapTheme.text(g, "Show on Map", x + 10, y, MasterMapTheme.GOLD);
+		Tex box = chkbox(), mark = chkmark();
+		int boxW = (box != null) ? box.sz().x : 16, rh = Math.max((box != null) ? box.sz().y : 14, 16);
+		int py = y + 16;
+		for (int i = 0; i < PALETTE.length; i++) {
+			if (box != null) {
+				g.image(box, new Coord(x + 12, py));
+				if (paletteOn[i] && mark != null)
+					g.image(mark, new Coord(x + 12, py));
+			} else {
+				MasterMapTheme.text(g, paletteOn[i] ? "[x]" : "[ ]", x + 12, py + 1, paletteOn[i] ? MasterMapTheme.GOLD : MasterMapTheme.TEXT_MUTED);
+			}
+			MasterMapTheme.text(g, PALETTE[i], x + 12 + boxW + 6, py + 1, paletteOn[i] ? MasterMapTheme.TEXT : MasterMapTheme.TEXT_MUTED);
+			paletteHits.add(new int[] {i, x + 10, py, w - 20, rh});
+			py += rh + 2;
+		}
+		return (py);
 	}
 
 	private String modeBadge(int mode) {
@@ -571,33 +614,35 @@ public class MasterMapWindow extends Window {
 			g.chcolor();
 		}
 		int drawn = 0;
-		if (browse) {
-			// browsed session's local observed tiles (session-grid frame; no anchor needed)
-			for (Map.Entry<Long, Tex> e : tileTex.entrySet()) {
-				long key = e.getKey();
-				int fx = (int) (key >> 32), fy = (int) key;
-				ctile(mg, bestTileTex(key, e.getValue()), (int) Math.round(cxs + (fx - viewCx) * tz), (int) Math.round(cys + (fy - viewCy) * tz), ts);
-				drawn++;
-			}
-		} else {
-			// committed global tiles (Ferine frame) — only meaningful when anchored
-			if (anch) {
+		if (paletteOn[P_TILES]) { // Tiles layer toggle (Layer Palette)
+			if (browse) {
+				// browsed session's local observed tiles (session-grid frame; no anchor needed)
 				for (Map.Entry<Long, Tex> e : tileTex.entrySet()) {
 					long key = e.getKey();
 					int fx = (int) (key >> 32), fy = (int) key;
 					ctile(mg, bestTileTex(key, e.getValue()), (int) Math.round(cxs + (fx - viewCx) * tz), (int) Math.round(cys + (fy - viewCy) * tz), ts);
 					drawn++;
 				}
+			} else {
+				// committed global tiles (Ferine frame) — only meaningful when anchored
+				if (anch) {
+					for (Map.Entry<Long, Tex> e : tileTex.entrySet()) {
+						long key = e.getKey();
+						int fx = (int) (key >> 32), fy = (int) key;
+						ctile(mg, bestTileTex(key, e.getValue()), (int) Math.round(cxs + (fx - viewCx) * tz), (int) Math.round(cys + (fy - viewCy) * tz), ts);
+						drawn++;
+					}
+				}
+				// live grids straight off the minimap (current surroundings; identical to the in-game minimap)
+				drawn += drawLiveGrids(mg, cxs, cys, tz, ts, anch);
 			}
-			// live grids straight off the minimap (current surroundings; identical to the in-game minimap)
-			drawn += drawLiveGrids(mg, cxs, cys, tz, ts, anch);
 		}
-		if (ext != null) {
+		if (ext != null && paletteOn[P_TILES]) {
 			g.chcolor(MasterMapTheme.GOLD_DARK);
 			cbox(g, ext[0] - 1, ext[1] - 1, ext[2] + 2, ext[3] + 2);
 			g.chcolor();
 		}
-		if (drawn == 0) {
+		if (paletteOn[P_TILES] && drawn == 0) {
 			MasterMapTheme.ctext(g, browse ? "This session has no tiles on this layer." : "No mapped tiles for this view.",
 			                     mapX + mapW / 2, bodyY + bodyH / 2 - 8, MasterMapTheme.TEXT_MUTED);
 			if (!browse)
@@ -731,7 +776,7 @@ public class MasterMapWindow extends Window {
 	/** Draw Auto-POI/claim/travel markers on the canvas — visible in any tab, gated by the layer palette. */
 	private void drawPoiOverlay(GOut g, GOut mg, double cxs, double cys, double tz) {
 		poiMarkerHits.clear();
-		if (!autoPoiLayerVisible || browsing() || !anchored())
+		if (!paletteOn[P_AUTOPOI] || browsing() || !anchored())
 			return;
 		List<haven.geoloc.PoiSummary> ms = marks;
 		for (haven.geoloc.PoiSummary p : ms) {
@@ -1182,6 +1227,8 @@ public class MasterMapWindow extends Window {
 				if (hit(c, mxx, bodyY + 10, 28, 26)) { mapButton(s); return (true); }
 				mxx += 28 + 4;
 			}
+			for (int[] h : paletteHits)
+				if (hit(c, h[1], h[2], h[3], h[4])) { paletteOn[h[0]] = !paletteOn[h[0]]; putBool("mastermap_pal_" + h[0], paletteOn[h[0]]); return (true); }
 			for (int[] h : modeHits)
 				if (hit(c, h[1], h[2], h[3], h[4])) { setMode(h[0]); return (true); }
 			for (int[] h : layerRowHits)
