@@ -1,5 +1,7 @@
 package haven;
 
+import haven.geoloc.MapProbeLog;
+
 import java.awt.Color;
 import java.util.Map;
 
@@ -18,10 +20,33 @@ import static haven.MCache.cmaps;
  * there are no seams.
  */
 public final class MapSceneRenderer {
+	/** Below this on-screen scale (grid &lt; ~50px) the viewer uses only simple/flat tiles, no detailed
+	 * PNG fetches — mirrors the in-game minimap's most-zoomed-out level (its min scale is 0.5). */
+	private static final double DETAIL_MIN = 0.5;
+
 	private final MapLayerRenderer layers = new MapLayerRenderer();
 	private int liveDrawnCount = 0;
+	private long lastProbeMs = 0;
 
 	int liveDrawn() { return (liveDrawnCount); }
+
+	/** Throttled (~1s) diagnostic: what the viewer's tiles actually resolve to. Gated by mapprobe. */
+	private void probeTiles(MapViewportWidget vp, MapTransform xf, double scale, boolean useDetail, int drawn) {
+		if (!MapProbeLog.enabled())
+			return;
+		long now = System.currentTimeMillis();
+		if (now - lastProbeMs < 1000)
+			return;
+		lastProbeMs = now;
+		String live = MiniMap.viewerTexStatsReset();   // detail/simple/streaming/null over the live grids
+		String stored = TileProvider.storedTexStatsReset(); // detail/flat over the DB tiles
+		MapProbeLog.log("mm-tiles",
+			"zoom=" + String.format("%.3f", xf.zoom) + " scale=" + String.format("%.3f", scale)
+			+ " gridPx=" + Math.round(scale * cmaps.x) + " useDetail=" + useDetail
+			+ " browsing=" + vp.host().browsing() + " drawn=" + drawn
+			+ " storedTotal=" + vp.tiles().size() + " stored{" + stored + "}"
+			+ " live{" + live + "}");
+	}
 
 	public void draw(GOut g, MapViewportWidget vp) {
 		MapTransform xf = vp.xf();
@@ -55,31 +80,31 @@ public final class MapSceneRenderer {
 			g.chcolor();
 		}
 
-		// ---- ONE GL translate+scale for the whole tile canvas ----
+		// ---- direct per-tile blit: each grid PNG is drawn into its OWN screen rect from the seam-free
+		// edge math, and GL nearest-neighbour scales it. Oversized edge tiles are clipped to the viewport
+		// by crender, so the content always reaches the frame -- no canvas scale-trick, hence no breathing
+		// black border and no pan jitter. (The old reclip(vw/scale)+glScale rounded the drawable region
+		// and offset against `scale` and the pan fraction, so the border margin pulsed and the whole map
+		// snapped around as you panned -- exactly the edge behaviour you saw.)
 		int drawn = 0;
+		double scale = Math.max(0.02, tz / (double) cmaps.x);
+		// Detailed terrain is only worth fetching when a grid is shown big enough to read it; below
+		// DETAIL_MIN (a grid < ~50px) the viewer uses only the instantly-available simple/flat tiles so a
+		// zoomed-out view of hundreds of grids does not fire a storm of detailed PNG fetches.
+		boolean useDetail = scale >= DETAIL_MIN;
 		if (host.paletteOn(MasterMapWindow.P_TILES)) {
-			double scale = Math.max(0.02, tz / (double) cmaps.x); // logical px -> screen px
-			double ctx = xf.viewCx * cmaps.x, cty = xf.viewCy * cmaps.y;
-			final Coord tc = new Coord((int) Math.floor(ctx), (int) Math.floor(cty));
-			double fracX = ctx - tc.x, fracY = cty - tc.y;
-			Coord hsz = new Coord(Math.max(1, (int) Math.round(vw / scale)), Math.max(1, (int) Math.round(vh / scale)));
-			final Coord half = hsz.div(2);
-			final GOut sg = mg.reclip(mg.ul.mul((1 - scale) / scale), hsz); // minimap clip trick
-			sg.gl.glPushMatrix();
-			sg.scale(scale);
-			sg.gl.glTranslated(-fracX, -fracY, 0);
 			final int[] count = {0};
-			tiles.forEachStored(new TileProvider.TileSink() {
+			tiles.forEachStored(useDetail, new TileProvider.TileSink() {
 				public void tile(int fx, int fy, Tex tex) {
-					blitTileScaled(sg, tex, fx, fy, tc, half);
-					count[0]++;
+					if (blitTile(mg, vp, tex, fx, fy)) count[0]++;
 				}
 			});
 			drawn += count[0];
 			if (!browse)
-				drawn += drawLiveGrids(sg, vp, anch, tc, half);
-			sg.gl.glPopMatrix();
+				drawn += drawLiveGrids(mg, vp, anch, useDetail);
 		}
+
+		probeTiles(vp, xf, scale, useDetail, drawn);
 
 		// extent frame outline (over the tiles), each side clamped to the viewport
 		if (ext != null && host.paletteOn(MasterMapWindow.P_TILES)) {
@@ -101,8 +126,8 @@ public final class MapSceneRenderer {
 		layers.draw(g, mg, vp);
 	}
 
-	/** Live detailed minimap grids around the player into the GL-scaled canvas; returns count. */
-	private int drawLiveGrids(GOut sg, MapViewportWidget vp, boolean anch, Coord tc, Coord half) {
+	/** Live minimap grids around the player, each blitted into its own screen rect; returns count. */
+	private int drawLiveGrids(GOut mg, MapViewportWidget vp, boolean anch, boolean useDetail) {
 		int n = 0;
 		try {
 			if (!vp.liveAvailable())
@@ -117,12 +142,12 @@ public final class MapSceneRenderer {
 			for (int dy = -rad; dy <= rad; dy++) {
 				for (int dx = -rad; dx <= rad; dx++) {
 					Coord cg = pc.add(dx, dy);
-					Tex t = TileProvider.liveGridTex(m, cg);
+					Tex t = TileProvider.liveGridTex(m, cg, useDetail);
 					if (t == null)
 						continue;
 					Coord w = (anch && geo != null) ? geo.sessionTileToFerine(cg) : cg;
-					blitTileScaled(sg, t, w.x, w.y, tc, half);
-					n++;
+					if (blitTile(mg, vp, t, w.x, w.y))
+						n++;
 				}
 			}
 		} catch (Throwable t) {
@@ -131,11 +156,25 @@ public final class MapSceneRenderer {
 		return (n);
 	}
 
-	/** Blit one grid Tex at world grid cell (cgx,cgy) inside the GL-scaled canvas (logical = tile units). */
-	private static void blitTileScaled(GOut sg, Tex t, int cgx, int cgy, Coord tc, Coord half) {
+	/**
+	 * Blit one grid Tex into its exact on-screen rectangle from the seam-free edge math. {@code mg} is
+	 * the viewport-local GOut (origin at the inner rect's vx,vy), so crender clips the tile to the
+	 * viewport: an oversized edge tile is trimmed to the frame, guaranteeing full edge coverage with no
+	 * black margin, and GL's GL_NEAREST filter magnifies the PNG (blocky, instant) when zoomed in.
+	 * Adjacent tiles share the exact same boundary value, so there are no seams. Returns false if the
+	 * tile is null or lies entirely outside the viewport.
+	 */
+	private static boolean blitTile(GOut mg, MapViewportWidget vp, Tex t, int fx, int fy) {
 		if (t == null)
-			return;
-		sg.image(t, new Coord(cgx * cmaps.x - tc.x + half.x, cgy * cmaps.y - tc.y + half.y), new Coord(cmaps.x, cmaps.y));
+			return (false);
+		MapTransform xf = vp.xf();
+		if (xf.cellOutside(fx, fy))
+			return (false);
+		RectI r = xf.tileRect(fx, fy);
+		int w = Math.max(1, r.x1() - r.x0()), h = Math.max(1, r.y1() - r.y0());
+		// tileRect is in widget-local coords; mg's origin is the inner rect (vx,vy), so subtract it.
+		mg.image(t, new Coord(r.x0() - vp.vx(), r.y0() - vp.vy()), new Coord(w, h));
+		return (true);
 	}
 
 	/** Screen rect (x,y,w,h) of the stored-tile bounding box, with seam-free edges. */
