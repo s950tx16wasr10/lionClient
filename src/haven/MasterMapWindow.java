@@ -107,10 +107,19 @@ public class MasterMapWindow extends Window {
 	private final List<FiltHit> filtHits = new ArrayList<FiltHit>();
 	private final List<long[]> markRowHits = new ArrayList<long[]>(); // [poiId, x, y, w, h]
 
-	// on-map Auto-POI/claim/travel markers (corrected handoff §7) — drawn on the canvas in any tab
+	// on-map Auto-POI/claim/travel markers (corrected handoff §7) — drawn from LIVE gobs, like the
+	// minimap highlights, so they work whether or not the session is anchored.
 	static final int POI_ICON = 20;
-	private final List<long[]> poiMarkerHits = new ArrayList<long[]>(); // [poiId, x, y, w, h] in client space
-	private long hoveredPoiId = -1;
+	private static final class GobMarker {
+		final long gobId; final haven.geoloc.AutoPoiCatalog.Entry e; final int wgx, wgy, sx, sy;
+		GobMarker(long gobId, haven.geoloc.AutoPoiCatalog.Entry e, int wgx, int wgy, int sx, int sy) {
+			this.gobId = gobId; this.e = e; this.wgx = wgx; this.wgy = wgy; this.sx = sx; this.sy = sy;
+		}
+	}
+	private final List<GobMarker> gobMarkers = new ArrayList<GobMarker>();
+	private long hoveredGobId = -1, selGobId = -1;
+	private GobMarker selGobMarker;
+	private boolean selGobAnchored;
 	private int markRefreshTick = 0;
 	private static final Map<String, Tex> POI_ICONS = new HashMap<String, Tex>();
 	// Layer Palette visibility (persisted): Tiles/Auto-POIs/Claims/Travel/Pins/Issues on, Labels off.
@@ -729,11 +738,9 @@ public class MasterMapWindow extends Window {
 
 	// ---- on-map Auto-POI markers (handoff §7) -----------------------------------------
 
-	/** Cached marker icon for a POI: a curated PNG if shipped, else a painted fallback by subsystem. */
-	private static Tex iconTexFor(haven.geoloc.PoiSummary p) {
-		haven.geoloc.AutoPoiCatalog.Entry e = haven.geoloc.AutoPoiCatalog.byResource(p.resource);
-		String key = (e != null && e.catalogId != null) ? e.catalogId : "pin";
-		String subsystem = (e != null) ? e.subsystem : haven.geoloc.AutoPoiCatalog.AUTO_POI;
+	/** Cached marker icon for a catalog id: a curated PNG if shipped, else a painted fallback by subsystem. */
+	private static Tex iconTexForCatalog(String catalogId, String subsystem) {
+		String key = (catalogId != null && !catalogId.isEmpty()) ? catalogId : "pin";
 		synchronized (POI_ICONS) {
 			Tex t = POI_ICONS.get(key);
 			if (t == null) { t = loadPoiIcon(key, subsystem); POI_ICONS.put(key, t); }
@@ -774,37 +781,73 @@ public class MasterMapWindow extends Window {
 	}
 
 	/** Per-marker class gate: claim objects -> Claims box, travel nodes -> Travel box, else Auto-POIs box. */
-	private boolean poiClassVisible(haven.geoloc.PoiSummary p) {
-		haven.geoloc.AutoPoiCatalog.Entry e = haven.geoloc.AutoPoiCatalog.byResource(p.resource);
-		String sub = (e != null) ? e.subsystem : haven.geoloc.AutoPoiCatalog.AUTO_POI;
-		if (haven.geoloc.AutoPoiCatalog.CLAIM_OBJECT.equals(sub)) return (paletteOn[P_CLAIMS]);
-		if (haven.geoloc.AutoPoiCatalog.TRAVEL_NODE.equals(sub)) return (paletteOn[P_TRAVEL]);
+	private boolean classVisible(String subsystem) {
+		if (haven.geoloc.AutoPoiCatalog.CLAIM_OBJECT.equals(subsystem)) return (paletteOn[P_CLAIMS]);
+		if (haven.geoloc.AutoPoiCatalog.TRAVEL_NODE.equals(subsystem)) return (paletteOn[P_TRAVEL]);
 		return (paletteOn[P_AUTOPOI]);
 	}
 
-	/** Draw Auto-POI/claim/travel markers on the canvas — visible in any tab, gated by the layer palette. */
+	/**
+	 * Draw Auto-POI/claim/travel markers from the LIVE object cache, like the minimap highlights:
+	 * scan gobs, match the catalog, and place each at its current grid position in the view frame
+	 * (Global when anchored, session-grid otherwise). Works with or without an anchor — which is
+	 * why markers now appear (the old DB-only path needed a global anchor that most sessions lack).
+	 */
 	private void drawPoiOverlay(GOut g, GOut mg, double cxs, double cys, double tz) {
-		poiMarkerHits.clear();
-		if (browsing() || !anchored() || !(paletteOn[P_AUTOPOI] || paletteOn[P_CLAIMS] || paletteOn[P_TRAVEL]))
+		gobMarkers.clear();
+		if (browsing() || !(paletteOn[P_AUTOPOI] || paletteOn[P_CLAIMS] || paletteOn[P_TRAVEL]))
 			return;
-		List<haven.geoloc.PoiSummary> ms = marks;
-		for (haven.geoloc.PoiSummary p : ms) {
-			if (p.ferineX == null || p.layerId != activeLayer || !markMatches(p) || !poiClassVisible(p))
-				continue;
-			int sx = (int) Math.round(cxs + (p.ferineX + 0.5 - viewCx) * tz);
-			int sy = (int) Math.round(cys + (p.ferineY + 0.5 - viewCy) * tz);
-			if (sx < vx - POI_ICON || sy < vy - POI_ICON || sx > vx + vw + POI_ICON || sy > vy + vh + POI_ICON)
-				continue;
-			boolean sel = (selType == 2 && selPoi != null && selPoi.id == p.id);
-			boolean hov = (p.id == hoveredPoiId);
-			if (sel || hov) {
-				g.chcolor(sel ? MasterMapTheme.STATUS_OK : MasterMapTheme.GOLD_TEXT);
-				cbox(g, sx - POI_ICON / 2 - 2, sy - POI_ICON / 2 - 2, POI_ICON + 4, POI_ICON + 4);
-				g.chcolor();
+		try {
+			if (ui == null || ui.sess == null || ui.sess.glob == null)
+				return;
+			Glob glob = ui.sess.glob;
+			GeolocManager geo = geoloc();
+			boolean anch = (geo != null) && geo.isAnchored();
+			double per = tilesz.x * (double) cmaps.x; // map-units per grid
+			synchronized (glob.oc) {
+				for (Gob gob : glob.oc) {
+					Coord rc;
+					try { rc = gob.getc(); } catch (Throwable t) { continue; }
+					if (rc == null || rc.equals(Coord.z))
+						continue;
+					String resname;
+					try { resname = gob.resname(); } catch (Throwable t) { continue; }
+					if (resname == null || resname.isEmpty())
+						continue;
+					haven.geoloc.AutoPoiCatalog.Entry e = haven.geoloc.AutoPoiCatalog.matchAutoDetect(resname, gob.resnames());
+					if (e == null || !classVisible(e.subsystem))
+						continue;
+					double gx = rc.x / per, gy = rc.y / per; // session-grid coord (fractional)
+					double wx, wy;
+					if (anch) {
+						Coord cg = new Coord((int) Math.floor(gx), (int) Math.floor(gy));
+						Coord fg = geo.sessionTileToFerine(cg);
+						wx = fg.x + (gx - cg.x); wy = fg.y + (gy - cg.y);
+					} else {
+						wx = gx; wy = gy;
+					}
+					int sx = (int) Math.round(cxs + (wx - viewCx) * tz);
+					int sy = (int) Math.round(cys + (wy - viewCy) * tz);
+					if (sx < vx - POI_ICON || sy < vy - POI_ICON || sx > vx + vw + POI_ICON || sy > vy + vh + POI_ICON)
+						continue;
+					boolean sel = (selType == 3 && selGobId == gob.id);
+					boolean hov = (gob.id == hoveredGobId);
+					if (sel || hov) {
+						g.chcolor(sel ? MasterMapTheme.STATUS_OK : MasterMapTheme.GOLD_TEXT);
+						cbox(g, sx - POI_ICON / 2 - 2, sy - POI_ICON / 2 - 2, POI_ICON + 4, POI_ICON + 4);
+						g.chcolor();
+					}
+					mg.aimage(iconTexForCatalog(e.catalogId, e.subsystem), new Coord(sx - vx, sy - vy), new Coord(POI_ICON, POI_ICON), 0.5, 0.5);
+					gobMarkers.add(new GobMarker(gob.id, e, (int) Math.round(wx), (int) Math.round(wy), sx, sy));
+				}
 			}
-			mg.aimage(iconTexFor(p), new Coord(sx - vx, sy - vy), new Coord(POI_ICON, POI_ICON), 0.5, 0.5);
-			poiMarkerHits.add(new long[] {p.id, sx - POI_ICON / 2, sy - POI_ICON / 2, POI_ICON, POI_ICON});
+		} catch (Throwable t) {
 		}
+	}
+
+	private void selectGobMarker(GobMarker m) {
+		selType = 3; selGobId = m.gobId; selGobMarker = m; selGobAnchored = anchored();
+		selPoi = null;
 	}
 
 	private int[] extentScreen(double cxs, double cys, double tz) {
@@ -843,6 +886,8 @@ public class MasterMapWindow extends Window {
 			drawTileInspector(g);
 		else if (selType == 2)
 			drawPoiInspector(g);
+		else if (selType == 3)
+			drawGobInspector(g);
 		else
 			drawEmptyInspector(g);
 		g.chcolor(MasterMapTheme.WOOD_DARK);
@@ -947,6 +992,49 @@ public class MasterMapWindow extends Window {
 		y += CTRL_H + 10;
 		MasterMapTheme.text(g, "Tag / group editing writes to the local", x + 2, y, MasterMapTheme.TEXT_MUTED);
 		MasterMapTheme.text(g, "map DB (next pass).", x + 2, y + 16, MasterMapTheme.TEXT_MUTED);
+	}
+
+	private void drawGobInspector(GOut g) {
+		GobMarker m = selGobMarker;
+		if (m == null) { selType = 0; drawEmptyInspector(g); return; }
+		haven.geoloc.AutoPoiCatalog.Entry e = m.e;
+		boolean priv = haven.geoloc.AutoPoiCatalog.PRIVATE.equals(e.privacyClass);
+		MasterMapTheme.well(g, rightX + 10, bodyY + 12, 34, 34);
+		Tex ic = iconTexForCatalog(e.catalogId, e.subsystem);
+		if (ic != null) g.image(ic, new Coord(rightX + 17, bodyY + 19));
+		MasterMapTheme.text(g, e.displayName, rightX + 52, bodyY + 14, MasterMapTheme.GOLD);
+		MasterMapTheme.text(g, "Live marker", rightX + 52, bodyY + 32, MasterMapTheme.TEXT_MUTED);
+		MasterMapTheme.divider(g, rightX + 8, bodyY + INSP_HEADER_H, rightW - 16);
+		int x = rightX + 8, w = rightW - 16, y = bodyY + INSP_HEADER_H + 8;
+		haven.geoloc.AutoPoiCatalog.Defaults d = haven.geoloc.AutoPoiCatalog.defaultsFor(e.resourceName, null);
+		String group = (d != null && d.groupSlug != null) ? d.groupSlug : "-";
+		String type = haven.geoloc.AutoPoiCatalog.TRAVEL_NODE.equals(e.subsystem) ? "Travel node"
+			: haven.geoloc.AutoPoiCatalog.CLAIM_OBJECT.equals(e.subsystem) ? "Claim object" : "Auto-POI";
+		GeolocManager geo = geoloc();
+		String layer = (geo != null) ? MapLayer.name(geo.currentLayer()) : MapLayer.name(activeLayer);
+		String[][] kv = {
+			{"Name", e.displayName},
+			{"Type", type},
+			{"Group", group},
+			{"Tags", "-"},
+			{"Layer", layer},
+			{"Location", (selGobAnchored ? "Global " : "Local ") + m.wgx + ", " + m.wgy},
+			{"Privacy", priv ? "private" : "public"},
+			{"Export", e.exportableDefault ? "On" : "Off"},
+			{"Source", e.resourceName},
+		};
+		for (String[] row : kv) { ledgerRow(g, x, y, w, row[0], row[1]); y += ROW_H; }
+		MasterMapTheme.divider(g, x, y + 4, w);
+		y += 12;
+		int bw = (w - 8) / 2;
+		MasterMapTheme.wood(g, x, y, bw, CTRL_H, "Center", false);
+		inspHits.add(new int[] {8, x, y, bw, CTRL_H});
+		MasterMapTheme.wood(g, x + bw + 8, y, bw, CTRL_H, "Clear", false);
+		inspHits.add(new int[] {1, x + bw + 8, y, bw, CTRL_H});
+		y += CTRL_H + 10;
+		MasterMapTheme.text(g, "Live object detected on the map.", x + 2, y, MasterMapTheme.TEXT_MUTED);
+		MasterMapTheme.text(g, "Pin / tag editing arrives with the", x + 2, y + 16, MasterMapTheme.TEXT_MUTED);
+		MasterMapTheme.text(g, "Marks workspace.", x + 2, y + 32, MasterMapTheme.TEXT_MUTED);
 	}
 
 	private void drawStatusBar(GOut g) {
@@ -1250,8 +1338,8 @@ public class MasterMapWindow extends Window {
 				if (hit(c, (int) h[1], (int) h[2], (int) h[3], (int) h[4])) { selectPoi(h[0]); return (true); }
 			for (int[] h : inspHits)
 				if (hit(c, h[1], h[2], h[3], h[4])) { inspAction(h[0]); return (true); }
-			for (long[] h : poiMarkerHits) // click an on-map marker -> select it (handoff §7.3)
-				if (hit(c, (int) h[1], (int) h[2], (int) h[3], (int) h[4])) { selectPoi(h[0]); return (true); }
+			for (GobMarker m : gobMarkers) // click an on-map marker -> select it (handoff §7.3)
+				if (hit(c, m.sx - POI_ICON / 2, m.sy - POI_ICON / 2, POI_ICON, POI_ICON)) { selectGobMarker(m); return (true); }
 			if (hit(c, mapX, bodyY, mapW, bodyH)) { panning = true; panDown = mc; panLast = mc; ui.grabmouse(this); return (true); }
 		}
 		return (super.mousedown(mc, button));
@@ -1280,10 +1368,13 @@ public class MasterMapWindow extends Window {
 
 	private void inspAction(int code) {
 		switch (code) {
-			case 1: selType = 0; selPoi = null; break;                  // Clear
-			case 2: viewCx = selFx + 0.5; viewCy = selFy + 0.5; break;  // Center on selected tile
-			case 5:                                                     // Center on selected POI
+			case 1: selType = 0; selPoi = null; selGobMarker = null; break; // Clear
+			case 2: viewCx = selFx + 0.5; viewCy = selFy + 0.5; break;      // Center on selected tile
+			case 5:                                                         // Center on selected POI
 				if (selPoi != null && selPoi.ferineX != null) { viewCx = selPoi.ferineX + 0.5; viewCy = selPoi.ferineY + 0.5; }
+				break;
+			case 8:                                                         // Center on selected live marker
+				if (selGobMarker != null) { viewCx = selGobMarker.wgx + 0.5; viewCy = selGobMarker.wgy + 0.5; }
 				break;
 			default: break; // 3 Add Tag / 4 Pin Here / 6 Change Group — write path lands in a later pass
 		}
@@ -1317,12 +1408,12 @@ public class MasterMapWindow extends Window {
 			panLast = mc;
 			return;
 		}
-		// hover an on-map marker -> ring + (future) tooltip
-		hoveredPoiId = -1;
-		if (!poiMarkerHits.isEmpty()) {
+		// hover an on-map marker -> ring
+		hoveredGobId = -1;
+		if (!gobMarkers.isEmpty()) {
 			Coord c = xlate(mc, false);
-			for (long[] h : poiMarkerHits)
-				if (hit(c, (int) h[1], (int) h[2], (int) h[3], (int) h[4])) { hoveredPoiId = h[0]; break; }
+			for (GobMarker m : gobMarkers)
+				if (hit(c, m.sx - POI_ICON / 2, m.sy - POI_ICON / 2, POI_ICON, POI_ICON)) { hoveredGobId = m.gobId; break; }
 		}
 		super.mousemove(mc);
 	}
