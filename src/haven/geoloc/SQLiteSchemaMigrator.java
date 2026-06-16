@@ -37,11 +37,13 @@ import java.sql.Statement;
  *   <li>v10 — groups/tags/labels/search retrieval layer: map_groups, map_tags, per-type tag joins,
  *       group columns, map_labels, map_search_entries + seeded default groups and system tags
  *       (groups-tags-labels handoff §5-9).</li>
+ *   <li>v11 — {@code pois.hidden} column; hide existing runestone/hearth Auto-POIs from the map
+ *       (corrected UI handoff §8.3).</li>
  * </ul>
  */
 final class SQLiteSchemaMigrator {
 	/** Highest schema version this build knows how to produce. */
-	static final int TARGET_VERSION = 10;
+	static final int TARGET_VERSION = 11;
 
 	private final Connection db;
 
@@ -64,6 +66,7 @@ final class SQLiteSchemaMigrator {
 		if (version < 8) step(8);
 		if (version < 9) step(9);
 		if (version < 10) step(10);
+		if (version < 11) step(11);
 		setMetadata("schema_version", String.valueOf(getUserVersion()));
 	}
 
@@ -82,6 +85,7 @@ final class SQLiteSchemaMigrator {
 				case 8: migrateToV8(); break;
 				case 9: migrateToV9(); break;
 				case 10: migrateToV10(); break;
+				case 11: migrateToV11(); break;
 				default: throw new SQLException("unknown migration target v" + target);
 			}
 			setUserVersion(target);
@@ -446,6 +450,16 @@ final class SQLiteSchemaMigrator {
 
 		seedDefaultGroups();
 		seedSystemTags();
+	}
+
+	// ---- v11: hide hearth/runestone Auto-POIs from the map (corrected UI handoff §8.3) ----------
+
+	private void migrateToV11() throws SQLException {
+		addColumn("pois", "hidden", "INTEGER NOT NULL DEFAULT 0");
+		if (tableExists("pois")) {
+			exec("UPDATE pois SET hidden=1, exportable=0 " +
+				"WHERE resource_name IN ('gfx/terobjs/runestone','gfx/terobjs/hearth','gfx/terobjs/hearth-play')");
+		}
 	}
 
 	/** Seed the curated default groups (handoff §8). Idempotent via slug uniqueness. */

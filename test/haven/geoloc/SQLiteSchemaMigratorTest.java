@@ -195,6 +195,25 @@ public class SQLiteSchemaMigratorTest {
 	}
 
 	@Test
+	public void v11HidesHearthAndRunestonePois() throws Exception {
+		try (Connection c = open()) {
+			new SQLiteSchemaMigrator(c).migrate();
+			assertTrue(hasColumn(c, "pois", "hidden"));
+			try (Statement st = c.createStatement()) {
+				st.execute("INSERT INTO pois(stable_key, resource_name, first_seen_at, last_seen_at) VALUES('k1','gfx/terobjs/runestone',1,1)");
+				st.execute("INSERT INTO pois(stable_key, resource_name, first_seen_at, last_seen_at) VALUES('k2','gfx/terobjs/hearth',1,1)");
+				st.execute("INSERT INTO pois(stable_key, resource_name, first_seen_at, last_seen_at) VALUES('k3','gfx/terobjs/well',1,1)");
+				st.execute("PRAGMA user_version = 10"); // re-run only the v11 backfill step
+			}
+			new SQLiteSchemaMigrator(c).migrate();
+			assertEquals(1, scalar(c, "SELECT hidden FROM pois WHERE stable_key='k1'"));     // runestone hidden
+			assertEquals(1, scalar(c, "SELECT hidden FROM pois WHERE stable_key='k2'"));     // hearth hidden
+			assertEquals(0, scalar(c, "SELECT hidden FROM pois WHERE stable_key='k3'"));     // well stays visible
+			assertEquals(0, scalar(c, "SELECT exportable FROM pois WHERE stable_key='k1'")); // runestone export off
+		}
+	}
+
+	@Test
 	public void migratesFreshDatabase() throws Exception {
 		try (Connection c = open()) {
 			assertEquals(0, userVersion(c));
