@@ -9,7 +9,7 @@ import org.junit.Test;
 
 /**
  * Verifies the curated Master Map marker icons are bundled on the classpath at the EXACT path
- * {@code MasterMapWindow.loadPoiIcon} reads ({@code /res/gfx/hud/mmap/poi/<catalogId>.png}). This
+ * {@code MapLayerRenderer.loadPoiIcon} reads ({@code /res/gfx/hud/mmap/poi/<catalogId>.png}). This
  * catches a broken bundling step or a path typo without needing the GL UI — the markers fall back
  * to painted dots only if these are missing, so this guards the "real icons" requirement.
  */

@@ -204,6 +204,7 @@
       <arg value="haven.MasterMapIconsTest" />
       <arg value="haven.MapTransformNoGapTest" />
       <arg value="haven.MapTransformClipTest" />
+      <arg value="haven.MapViewportSelectTest" />
       <arg value="haven.SessionAnchorTest" />
       <arg value="haven.geoloc.MapLayerTest" />
       <arg value="haven.geoloc.EnvironmentClassifierTest" />
