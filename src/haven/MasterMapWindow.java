@@ -111,9 +111,10 @@ public class MasterMapWindow extends Window {
 	// minimap highlights, so they work whether or not the session is anchored.
 	static final int POI_ICON = 20;
 	private static final class GobMarker {
-		final long gobId; final haven.geoloc.AutoPoiCatalog.Entry e; final int wgx, wgy, sx, sy;
-		GobMarker(long gobId, haven.geoloc.AutoPoiCatalog.Entry e, int wgx, int wgy, int sx, int sy) {
-			this.gobId = gobId; this.e = e; this.wgx = wgx; this.wgy = wgy; this.sx = sx; this.sy = sy;
+		final long gobId; final haven.geoloc.AutoPoiCatalog.Entry e; final int wgx, wgy, sx, sy; final double fwx, fwy;
+		GobMarker(long gobId, haven.geoloc.AutoPoiCatalog.Entry e, double fwx, double fwy, int sx, int sy) {
+			this.gobId = gobId; this.e = e; this.fwx = fwx; this.fwy = fwy;
+			this.wgx = (int) Math.floor(fwx); this.wgy = (int) Math.floor(fwy); this.sx = sx; this.sy = sy;
 		}
 	}
 	private final List<GobMarker> gobMarkers = new ArrayList<GobMarker>();
@@ -125,7 +126,6 @@ public class MasterMapWindow extends Window {
 	// Layer Palette visibility (persisted): Tiles/Auto-POIs/Claims/Travel/Pins/Issues on, Labels off.
 	private final boolean[] paletteOn = {true, true, true, true, true, true, false};
 	private final List<int[]> paletteHits = new ArrayList<int[]>(); // [paletteIdx, x, y, w, h]
-	private static Tex chkBox, chkMark; // native checkbox textures, lazily loaded
 
 	// selection (right-hand inspector)
 	private int selType = 0; // 0 = none, 1 = tile
@@ -417,7 +417,6 @@ public class MasterMapWindow extends Window {
 		sessionRowHits.clear();
 		filtHits.clear();
 		markRowHits.clear();
-		paletteHits.clear();
 		if (!leftExpanded) {
 			MasterMapTheme.wood(g, leftX + 3, bodyY + 6, 22, 22, ">", false);
 			return;
@@ -426,11 +425,8 @@ public class MasterMapWindow extends Window {
 		MasterMapTheme.text(g, MODES[activeMode], leftX + 10, bodyY + 9, MasterMapTheme.GOLD);
 		MasterMapTheme.wood(g, leftX + leftW - 26, bodyY + 6, 20, 20, "<", false);
 		MasterMapTheme.divider(g, leftX + 8, bodyY + 30, leftW - 16);
-		// Layer Palette: what renders on the map (always visible; separate from the cave-level layer)
-		int palBottom = drawPalette(g, leftX, bodyY + 36, leftW);
-		MasterMapTheme.divider(g, leftX + 8, palBottom + 2, leftW - 16);
 		// mode rail (vertical list — no abbreviations, no busy all-sections sidebar)
-		int ry = palBottom + 10;
+		int ry = bodyY + 36;
 		for (int i = 0; i < MODES.length; i++) {
 			boolean active = (i == activeMode);
 			int rh = 24;
@@ -451,35 +447,28 @@ public class MasterMapWindow extends Window {
 		g.chcolor();
 	}
 
-	private static Tex chkbox() {
-		if (chkBox == null) { try { chkBox = Resource.loadtex("gfx/hud/chkbox"); } catch (Throwable t) { } }
-		return (chkBox);
-	}
+	private static final String[] PALETTE_SHORT = {"Tiles", "POIs", "Claims", "Travel", "Pins", "Issues", "Labels"};
 
-	private static Tex chkmark() {
-		if (chkMark == null) { try { chkMark = Resource.loadtex("gfx/hud/chkmark"); } catch (Throwable t) { } }
-		return (chkMark);
-	}
-
-	/** Draw the "Show on Map" Layer Palette using the native checkbox textures; record toggle hits. Returns the bottom y. */
-	private int drawPalette(GOut g, int x, int y, int w) {
-		MasterMapTheme.text(g, "Show on Map", x + 10, y, MasterMapTheme.GOLD);
-		Tex box = chkbox(), mark = chkmark();
-		int boxW = (box != null) ? box.sz().x : 16, rh = Math.max((box != null) ? box.sz().y : 14, 16);
-		int py = y + 16;
+	/** Minimal on-map "Show on Map" palette: a compact toggle strip tucked in the canvas corner. */
+	private void drawMapPalette(GOut g) {
+		paletteHits.clear();
+		int rh = 16, pw = 70, x = vx + 6, y = vy + 44; // under the zoom controls, top-left of the canvas
+		int ph = PALETTE.length * rh + 6;
+		g.chcolor(new Color(0x15, 0x1B, 0x1D, 205));
+		cfill(g, x - 4, y - 4, pw, ph);
+		g.chcolor(MasterMapTheme.GOLD_DARK);
+		cbox(g, x - 4, y - 4, pw, ph);
+		g.chcolor();
 		for (int i = 0; i < PALETTE.length; i++) {
-			if (box != null) {
-				g.image(box, new Coord(x + 12, py));
-				if (paletteOn[i] && mark != null)
-					g.image(mark, new Coord(x + 12, py));
-			} else {
-				MasterMapTheme.text(g, paletteOn[i] ? "[x]" : "[ ]", x + 12, py + 1, paletteOn[i] ? MasterMapTheme.GOLD : MasterMapTheme.TEXT_MUTED);
-			}
-			MasterMapTheme.text(g, PALETTE[i], x + 12 + boxW + 6, py + 1, paletteOn[i] ? MasterMapTheme.TEXT : MasterMapTheme.TEXT_MUTED);
-			paletteHits.add(new int[] {i, x + 10, py, w - 20, rh});
-			py += rh + 2;
+			int ry = y + i * rh;
+			g.chcolor(paletteOn[i] ? MasterMapTheme.GOLD : MasterMapTheme.PANEL_DARK);
+			cfill(g, x, ry + 3, 9, 9);
+			g.chcolor(MasterMapTheme.GOLD_DARK);
+			cbox(g, x, ry + 3, 9, 9);
+			g.chcolor();
+			MasterMapTheme.text(g, PALETTE_SHORT[i], x + 15, ry + 1, paletteOn[i] ? MasterMapTheme.TEXT : MasterMapTheme.TEXT_MUTED);
+			paletteHits.add(new int[] {i, x - 4, ry, pw, rh});
 		}
-		return (py);
 	}
 
 	private String modeBadge(int mode) {
@@ -680,6 +669,8 @@ public class MasterMapWindow extends Window {
 			MasterMapTheme.wood(g, mxx, bodyY + 10, 28, 26, s, false);
 			mxx += 28 + 4;
 		}
+		// minimal on-map "Show on Map" palette (handoff: directly on the map, minimal footprint)
+		drawMapPalette(g);
 		// single viewport-context chip (top-right) — state lives in toolbar/status
 		String lname = MapLayer.name(activeLayer);
 		int bw = Text.render(lname).sz().x + 20;
@@ -838,7 +829,7 @@ public class MasterMapWindow extends Window {
 						g.chcolor();
 					}
 					mg.aimage(iconTexForCatalog(e.catalogId, e.subsystem), new Coord(sx - vx, sy - vy), new Coord(POI_ICON, POI_ICON), 0.5, 0.5);
-					gobMarkers.add(new GobMarker(gob.id, e, (int) Math.round(wx), (int) Math.round(wy), sx, sy));
+					gobMarkers.add(new GobMarker(gob.id, e, wx, wy, sx, sy));
 				}
 			}
 		} catch (Throwable t) {
@@ -1370,11 +1361,14 @@ public class MasterMapWindow extends Window {
 		switch (code) {
 			case 1: selType = 0; selPoi = null; selGobMarker = null; break; // Clear
 			case 2: viewCx = selFx + 0.5; viewCy = selFy + 0.5; break;      // Center on selected tile
-			case 5:                                                         // Center on selected POI
-				if (selPoi != null && selPoi.ferineX != null) { viewCx = selPoi.ferineX + 0.5; viewCy = selPoi.ferineY + 0.5; }
+			case 5:                                                         // Center on selected POI (ferine_x is a tile coord -> grid)
+				if (selPoi != null && selPoi.ferineX != null && anchored()) {
+					viewCx = (selPoi.ferineX + 0.5) / (double) cmaps.x;
+					viewCy = (selPoi.ferineY + 0.5) / (double) cmaps.y;
+				}
 				break;
-			case 8:                                                         // Center on selected live marker
-				if (selGobMarker != null) { viewCx = selGobMarker.wgx + 0.5; viewCy = selGobMarker.wgy + 0.5; }
+			case 8:                                                         // Center exactly on the selected live marker
+				if (selGobMarker != null) { viewCx = selGobMarker.fwx; viewCy = selGobMarker.fwy; }
 				break;
 			default: break; // 3 Add Tag / 4 Pin Here / 6 Change Group — write path lands in a later pass
 		}
