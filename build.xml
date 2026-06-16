@@ -66,6 +66,10 @@
     <copy todir="build/classes/haven" file="etc/res-bgload" />
     <copy todir="build/classes/haven" file="etc/icon.png" />
     <mkdir dir="build/res" />
+    <!-- Master Map curated marker icons: bundled into the jar at /res/gfx/hud/mmap/poi/ -->
+    <copy todir="build/classes/res/gfx/hud/mmap/poi" failonerror="false">
+      <fileset dir="resources/mmap/poi" includes="*.png" />
+    </copy>
   </target>
   
   <target name="lib-classes" depends="build-env" unless="unpacked-lib">
@@ -197,6 +201,7 @@
       </classpath>
       <arg value="haven.CoordTest" />
       <arg value="haven.UtilsHexTest" />
+      <arg value="haven.MasterMapIconsTest" />
       <arg value="haven.SessionAnchorTest" />
       <arg value="haven.geoloc.MapLayerTest" />
       <arg value="haven.geoloc.EnvironmentClassifierTest" />
