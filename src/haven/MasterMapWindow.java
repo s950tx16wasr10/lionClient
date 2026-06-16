@@ -109,11 +109,11 @@ public class MasterMapWindow extends Window {
 
 	// on-map Auto-POI/claim/travel markers (corrected handoff §7) — drawn from LIVE gobs, like the
 	// minimap highlights, so they work whether or not the session is anchored.
-	static final int POI_ICON = 20;
+	static final int POI_ICON = 28;
 	private static final class GobMarker {
-		final long gobId; final haven.geoloc.AutoPoiCatalog.Entry e; final int wgx, wgy, sx, sy; final double fwx, fwy;
-		GobMarker(long gobId, haven.geoloc.AutoPoiCatalog.Entry e, double fwx, double fwy, int sx, int sy) {
-			this.gobId = gobId; this.e = e; this.fwx = fwx; this.fwy = fwy;
+		final long gobId; final haven.geoloc.AutoPoiCatalog.Entry e; final String resname; final int wgx, wgy, sx, sy; final double fwx, fwy;
+		GobMarker(long gobId, haven.geoloc.AutoPoiCatalog.Entry e, String resname, double fwx, double fwy, int sx, int sy) {
+			this.gobId = gobId; this.e = e; this.resname = resname; this.fwx = fwx; this.fwy = fwy;
 			this.wgx = (int) Math.floor(fwx); this.wgy = (int) Math.floor(fwy); this.sx = sx; this.sy = sy;
 		}
 	}
@@ -258,15 +258,22 @@ public class MasterMapWindow extends Window {
 		return (det != null) ? det : flat;
 	}
 
-	/** Blit one grid texture scaled to {@code ts}px at client (sx,sy), clipped to the viewport. */
-	private void ctile(GOut mg, Tex t, int sx, int sy, int ts) {
-		if (t == null || ts <= 0)
+	/**
+	 * Blit one grid texture at the world grid cell (fx,fy) using EDGE-aligned placement: tile N's
+	 * right/bottom edge is computed as tile N+1's left/top edge, so adjacent tiles share an exact
+	 * pixel boundary. This removes the ±1px seams that "swim" while panning at high zoom (the fixed
+	 * round(tz) size caused gaps/overlaps). mg is reclipped to the viewport so the scaled blit clips.
+	 */
+	private void blitTile(GOut mg, Tex t, double fx, double fy, double cxs, double cys, double tz) {
+		if (t == null)
 			return;
-		if (sx + ts <= vx || sy + ts <= vy || sx >= vx + vw || sy >= vy + vh)
+		int sx0 = (int) Math.round(cxs + (fx - viewCx) * tz);
+		int sy0 = (int) Math.round(cys + (fy - viewCy) * tz);
+		int sx1 = (int) Math.round(cxs + (fx + 1 - viewCx) * tz);
+		int sy1 = (int) Math.round(cys + (fy + 1 - viewCy) * tz);
+		if (sx1 <= vx || sy1 <= vy || sx0 >= vx + vw || sy0 >= vy + vh || sx1 <= sx0 || sy1 <= sy0)
 			return;
-		// mg is reclipped to the viewport (origin = vx,vy; sz = vw,vh), so crender auto-clips
-		// the scaled blit to the viewport edges — no bleed, partial tiles handled by GL.
-		mg.image(t, new Coord(sx - vx, sy - vy), new Coord(ts, ts));
+		mg.image(t, new Coord(sx0 - vx, sy0 - vy), new Coord(sx1 - sx0, sy1 - sy0));
 	}
 
 	// ---- regions ----------------------------------------------------------------------
@@ -585,7 +592,6 @@ public class MasterMapWindow extends Window {
 		boolean browse = browsing();
 		double tz = tileSize * zoom;
 		double cxs = vx + vw / 2.0, cys = vy + vh / 2.0;
-		int ts = (int) Math.round(tz);
 		GOut mg = g.reclip(new Coord(vx, vy), new Coord(vw, vh)); // image() blits clip to this sz
 		boolean haveTiles = ((browse || anch) && !tileTex.isEmpty()) || (!browse && liveAvailable());
 		// faint grid (only when tiles are large enough to read)
@@ -618,8 +624,7 @@ public class MasterMapWindow extends Window {
 				// browsed session's local observed tiles (session-grid frame; no anchor needed)
 				for (Map.Entry<Long, Tex> e : tileTex.entrySet()) {
 					long key = e.getKey();
-					int fx = (int) (key >> 32), fy = (int) key;
-					ctile(mg, bestTileTex(key, e.getValue()), (int) Math.round(cxs + (fx - viewCx) * tz), (int) Math.round(cys + (fy - viewCy) * tz), ts);
+					blitTile(mg, bestTileTex(key, e.getValue()), (int) (key >> 32), (int) key, cxs, cys, tz);
 					drawn++;
 				}
 			} else {
@@ -627,13 +632,12 @@ public class MasterMapWindow extends Window {
 				if (anch) {
 					for (Map.Entry<Long, Tex> e : tileTex.entrySet()) {
 						long key = e.getKey();
-						int fx = (int) (key >> 32), fy = (int) key;
-						ctile(mg, bestTileTex(key, e.getValue()), (int) Math.round(cxs + (fx - viewCx) * tz), (int) Math.round(cys + (fy - viewCy) * tz), ts);
+						blitTile(mg, bestTileTex(key, e.getValue()), (int) (key >> 32), (int) key, cxs, cys, tz);
 						drawn++;
 					}
 				}
 				// live grids straight off the minimap (current surroundings; identical to the in-game minimap)
-				drawn += drawLiveGrids(mg, cxs, cys, tz, ts, anch);
+				drawn += drawLiveGrids(mg, cxs, cys, tz, anch);
 			}
 		}
 		if (ext != null && paletteOn[P_TILES]) {
@@ -700,7 +704,7 @@ public class MasterMapWindow extends Window {
 	}
 
 	/** Draw the live minimap grids around the player; returns the count drawn. */
-	private int drawLiveGrids(GOut mg, double cxs, double cys, double tz, int ts, boolean anch) {
+	private int drawLiveGrids(GOut mg, double cxs, double cys, double tz, boolean anch) {
 		int n = 0;
 		try {
 			if (!liveAvailable())
@@ -718,9 +722,7 @@ public class MasterMapWindow extends Window {
 					if (t == null)
 						continue;
 					Coord w = (anch && geo != null) ? geo.sessionTileToFerine(cg) : cg;
-					int sx = (int) Math.round(cxs + (w.x - viewCx) * tz);
-					int sy = (int) Math.round(cys + (w.y - viewCy) * tz);
-					ctile(mg, t, sx, sy, ts);
+					blitTile(mg, t, w.x, w.y, cxs, cys, tz); // edge-aligned -> no swimming seams
 					n++;
 				}
 			}
@@ -807,7 +809,7 @@ public class MasterMapWindow extends Window {
 			gg.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BICUBIC);
 			paintFrame(gg, subsystem);
 			Coord isz = Utils.imgsz(src);
-			double s = 14.0 / Math.max(1, Math.max(isz.x, isz.y)); // fit inside the ring (<=14px)
+			double s = (POI_ICON - 8.0) / Math.max(1, Math.max(isz.x, isz.y)); // fit inside the ring (leave ~4px frame)
 			int iw = Math.max(1, (int) Math.round(isz.x * s)), ih = Math.max(1, (int) Math.round(isz.y * s));
 			gg.drawImage(src, (POI_ICON - iw) / 2, (POI_ICON - ih) / 2, iw, ih, null);
 			gg.dispose();
@@ -875,7 +877,7 @@ public class MasterMapWindow extends Window {
 						g.chcolor();
 					}
 					mg.aimage(gobIconTex(gob, resname, e.catalogId, e.subsystem), new Coord(sx - vx, sy - vy), new Coord(POI_ICON, POI_ICON), 0.5, 0.5);
-					gobMarkers.add(new GobMarker(gob.id, e, wx, wy, sx, sy));
+					gobMarkers.add(new GobMarker(gob.id, e, resname, wx, wy, sx, sy));
 				}
 			}
 		} catch (Throwable t) {
@@ -887,7 +889,12 @@ public class MasterMapWindow extends Window {
 		selPoi = null;
 	}
 
-	/** Draw translucent highlighted squares over live claim tile-extents (Claims = extent; the claim object stays a marker). */
+	/**
+	 * Draw a single translucent highlighted rectangle per claim (Claims = extent; the claim object
+	 * stays its own marker). Claim overlays are stored PER GRID (and can duplicate on re-send), so a
+	 * claim spanning grids would otherwise draw ~10 squares; here every claim-overlay piece of the
+	 * same id is merged into one bounding rectangle (a claim is a single rectangle you extend).
+	 */
 	private void drawClaimExtents(GOut g, double cxs, double cys, double tz) {
 		if (browsing() || !paletteOn[P_CLAIMS])
 			return;
@@ -897,17 +904,44 @@ public class MasterMapWindow extends Window {
 			MCache mc = ui.sess.glob.map;
 			GeolocManager geo = geoloc();
 			boolean anch = (geo != null) && geo.isAnchored();
+			// per overlay-id (0,1 personal; 2,3 village) bounding box in GLOBAL tile coords
+			int[] mnx = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE};
+			int[] mny = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE};
+			int[] mxx = {Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
+			int[] mxy = {Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
+			boolean[] has = new boolean[4];
 			synchronized (mc.grids) {
 				for (Map.Entry<Coord, MCache.Grid> en : mc.grids.entrySet()) {
+					Coord base = en.getKey().mul(cmaps);
 					MCache.Overlay[] ols;
 					try { ols = en.getValue().ols.toArray(new MCache.Overlay[0]); } catch (Throwable t) { continue; }
 					for (MCache.Overlay ol : ols) {
 						int id = olid(ol.mask);
-						if (id < 0 || id > 3) // claim overlays only: ids 0,1 personal; 2,3 village
+						if (id < 0 || id > 3) // claim overlays only
 							continue;
-						drawClaimBox(g, cxs, cys, tz, anch, geo, en.getKey(), ol.c1, ol.c2, id);
+						has[id] = true;
+						mnx[id] = Math.min(mnx[id], base.x + ol.c1.x);
+						mny[id] = Math.min(mny[id], base.y + ol.c1.y);
+						mxx[id] = Math.max(mxx[id], base.x + ol.c2.x);
+						mxy[id] = Math.max(mxy[id], base.y + ol.c2.y);
 					}
 				}
+			}
+			for (int id = 0; id < 4; id++) {
+				if (!has[id])
+					continue;
+				double[] tl = worldFromGlobalTile(mnx[id], mny[id], anch, geo);
+				double[] br = worldFromGlobalTile(mxx[id] + 1, mxy[id] + 1, anch, geo); // claim covers the tile -> +1
+				int sx0 = (int) Math.round(cxs + (tl[0] - viewCx) * tz), sy0 = (int) Math.round(cys + (tl[1] - viewCy) * tz);
+				int sx1 = (int) Math.round(cxs + (br[0] - viewCx) * tz), sy1 = (int) Math.round(cys + (br[1] - viewCy) * tz);
+				if (sx1 <= sx0 || sy1 <= sy0)
+					continue;
+				Color c = (id >= 2) ? new Color(0xC2, 0x4B, 0x3F) : new Color(0xC1, 0x9A, 0x3E); // village red-brown, personal gold
+				g.chcolor(new Color(c.getRed(), c.getGreen(), c.getBlue(), 46));
+				cfill(g, sx0, sy0, sx1 - sx0, sy1 - sy0);
+				g.chcolor(new Color(c.getRed(), c.getGreen(), c.getBlue(), 175));
+				cbox(g, sx0, sy0, sx1 - sx0, sy1 - sy0);
+				g.chcolor();
 			}
 		} catch (Throwable t) {
 		}
@@ -920,20 +954,12 @@ public class MasterMapWindow extends Window {
 		return (-1);
 	}
 
-	private void drawClaimBox(GOut g, double cxs, double cys, double tz, boolean anch, GeolocManager geo, Coord gc, Coord c1, Coord c2, int id) {
-		Coord fg = (anch && geo != null) ? geo.sessionTileToFerine(gc) : gc; // grid -> Global grid (anchor offset is grid-level)
-		double wx0 = fg.x + c1.x / (double) cmaps.x, wy0 = fg.y + c1.y / (double) cmaps.y;
-		double wx1 = fg.x + (c2.x + 1) / (double) cmaps.x, wy1 = fg.y + (c2.y + 1) / (double) cmaps.y; // claim covers the tile -> +1
-		int sx0 = (int) Math.round(cxs + (wx0 - viewCx) * tz), sy0 = (int) Math.round(cys + (wy0 - viewCy) * tz);
-		int sx1 = (int) Math.round(cxs + (wx1 - viewCx) * tz), sy1 = (int) Math.round(cys + (wy1 - viewCy) * tz);
-		if (sx1 <= sx0 || sy1 <= sy0)
-			return;
-		Color base = (id >= 2) ? new Color(0xC2, 0x4B, 0x3F) : new Color(0xC1, 0x9A, 0x3E); // village red-brown, personal gold
-		g.chcolor(new Color(base.getRed(), base.getGreen(), base.getBlue(), 46));
-		cfill(g, sx0, sy0, sx1 - sx0, sy1 - sy0);
-		g.chcolor(new Color(base.getRed(), base.getGreen(), base.getBlue(), 175));
-		cbox(g, sx0, sy0, sx1 - sx0, sy1 - sy0);
-		g.chcolor();
+	/** Convert a GLOBAL tile coord to a world grid coord (Global frame when anchored, else session grid). */
+	private double[] worldFromGlobalTile(int gtx, int gty, boolean anch, GeolocManager geo) {
+		int grx = Math.floorDiv(gtx, cmaps.x), gry = Math.floorDiv(gty, cmaps.y);
+		int frx = gtx - grx * cmaps.x, fry = gty - gry * cmaps.y;
+		Coord fg = (anch && geo != null) ? geo.sessionTileToFerine(new Coord(grx, gry)) : new Coord(grx, gry);
+		return (new double[] {fg.x + frx / (double) cmaps.x, fg.y + fry / (double) cmaps.y});
 	}
 
 	private int[] extentScreen(double cxs, double cys, double tz) {
@@ -1014,7 +1040,7 @@ public class MasterMapWindow extends Window {
 		String[][] kv = {
 			{"Label", "(tile)"},
 			{"Group", "-"},
-			{"Tags", selHasTile ? (selLayer == 99 ? "non-surface-unknown" : MapLayer.name(selLayer).toLowerCase()) : "-"},
+			{"Tags", "-"}, // layer is its own field, never a synthetic tag (§14.2)
 			{"Layer", MapLayer.name(selLayer)},
 			{"Frame", frame},
 			{"Location", selFx + ", " + selFy},
@@ -1086,8 +1112,9 @@ public class MasterMapWindow extends Window {
 		haven.geoloc.AutoPoiCatalog.Entry e = m.e;
 		boolean priv = haven.geoloc.AutoPoiCatalog.PRIVATE.equals(e.privacyClass);
 		MasterMapTheme.well(g, rightX + 10, bodyY + 12, 34, 34);
-		Tex ic = iconTexForCatalog(e.catalogId, e.subsystem);
-		if (ic != null) g.image(ic, new Coord(rightX + 17, bodyY + 19));
+		Tex ic = (m.resname != null) ? GOB_ICONS.get(m.resname) : null; // the same framed gob icon shown on the map
+		if (ic == null) ic = iconTexForCatalog(e.catalogId, e.subsystem);
+		if (ic != null) g.image(ic, new Coord(rightX + 13, bodyY + 15)); // 28px icon centred in the 34px well
 		MasterMapTheme.text(g, e.displayName, rightX + 52, bodyY + 14, MasterMapTheme.GOLD);
 		MasterMapTheme.text(g, "Live marker", rightX + 52, bodyY + 32, MasterMapTheme.TEXT_MUTED);
 		MasterMapTheme.divider(g, rightX + 8, bodyY + INSP_HEADER_H, rightW - 16);
