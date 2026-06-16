@@ -123,6 +123,7 @@ public class MasterMapWindow extends Window {
 	private boolean selGobAnchored;
 	private int markRefreshTick = 0;
 	private static final Map<String, Tex> POI_ICONS = new HashMap<String, Tex>();
+	private static final Map<String, Tex> GOB_ICONS = new HashMap<String, Tex>(); // gob's own icon, framed, keyed by resname
 	// Layer Palette visibility (persisted): Tiles/Auto-POIs/Claims/Travel/Pins/Issues on, Labels off.
 	private final boolean[] paletteOn = {true, true, true, true, true, true, false};
 	private final List<int[]> paletteHits = new ArrayList<int[]>(); // [paletteIdx, x, y, w, h]
@@ -647,6 +648,8 @@ public class MasterMapWindow extends Window {
 				MasterMapTheme.ctext(g, anch ? "Move through the world or switch to a mapped layer."
 				                             : "Walk around to map your surroundings.", mapX + mapW / 2, bodyY + bodyH / 2 + 10, MasterMapTheme.TEXT_MUTED);
 		}
+		// claim extent squares (Claims layer = highlighted extent) — under the markers
+		drawClaimExtents(g, cxs, cys, tz);
 		// Auto-POI / claim / travel markers (handoff §7) — above tiles, below the player marker
 		drawPoiOverlay(g, mg, cxs, cys, tz);
 		// you-are-here (live view only — a browsed session is in its own frame)
@@ -771,6 +774,49 @@ public class MasterMapWindow extends Window {
 		return img;
 	}
 
+	/** Paint the subsystem-coloured ring + disc that frames a marker (no centre dot — an icon goes there). */
+	private static void paintFrame(java.awt.Graphics2D gg, String subsystem) {
+		Color fill, ring;
+		if (haven.geoloc.AutoPoiCatalog.TRAVEL_NODE.equals(subsystem)) { fill = new Color(0x5A, 0x9B, 0xD6); ring = new Color(0x1B, 0x30, 0x49); }
+		else if (haven.geoloc.AutoPoiCatalog.CLAIM_OBJECT.equals(subsystem)) { fill = new Color(0xC2, 0x4B, 0x3F); ring = new Color(0x3A, 0x10, 0x0C); }
+		else { fill = MasterMapTheme.GOLD; ring = MasterMapTheme.BROWN; }
+		gg.setColor(ring); gg.fillOval(0, 0, POI_ICON - 1, POI_ICON - 1);
+		gg.setColor(fill); gg.fillOval(2, 2, POI_ICON - 5, POI_ICON - 5);
+		gg.setColor(new Color(0x1A, 0x14, 0x0C, 170)); gg.fillOval(3, 3, POI_ICON - 7, POI_ICON - 7); // dark inner backdrop
+	}
+
+	/** The marker icon for a live gob: its OWN in-game resource image scaled into a UI-pack frame (cached by resname). */
+	private static Tex gobIconTex(Gob gob, String resname, String catalogId, String subsystem) {
+		synchronized (GOB_ICONS) {
+			Tex t = GOB_ICONS.get(resname);
+			if (t == null) { t = buildGobIcon(gob, catalogId, subsystem); GOB_ICONS.put(resname, t); }
+			return t;
+		}
+	}
+
+	private static Tex buildGobIcon(Gob gob, String catalogId, String subsystem) {
+		try {
+			Resource res = gob.getres();
+			Resource.Image li = (res != null) ? res.layer(Resource.imgc) : null;
+			BufferedImage src = (li != null) ? li.img : null;
+			if (src == null)
+				return iconTexForCatalog(catalogId, subsystem); // no image layer -> framed catalog/fallback icon
+			BufferedImage out = new BufferedImage(POI_ICON, POI_ICON, BufferedImage.TYPE_INT_ARGB);
+			java.awt.Graphics2D gg = out.createGraphics();
+			gg.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+			gg.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+			paintFrame(gg, subsystem);
+			Coord isz = Utils.imgsz(src);
+			double s = 14.0 / Math.max(1, Math.max(isz.x, isz.y)); // fit inside the ring (<=14px)
+			int iw = Math.max(1, (int) Math.round(isz.x * s)), ih = Math.max(1, (int) Math.round(isz.y * s));
+			gg.drawImage(src, (POI_ICON - iw) / 2, (POI_ICON - ih) / 2, iw, ih, null);
+			gg.dispose();
+			return new TexI(out);
+		} catch (Throwable t) {
+			return iconTexForCatalog(catalogId, subsystem);
+		}
+	}
+
 	/** Per-marker class gate: claim objects -> Claims box, travel nodes -> Travel box, else Auto-POIs box. */
 	private boolean classVisible(String subsystem) {
 		if (haven.geoloc.AutoPoiCatalog.CLAIM_OBJECT.equals(subsystem)) return (paletteOn[P_CLAIMS]);
@@ -828,7 +874,7 @@ public class MasterMapWindow extends Window {
 						cbox(g, sx - POI_ICON / 2 - 2, sy - POI_ICON / 2 - 2, POI_ICON + 4, POI_ICON + 4);
 						g.chcolor();
 					}
-					mg.aimage(iconTexForCatalog(e.catalogId, e.subsystem), new Coord(sx - vx, sy - vy), new Coord(POI_ICON, POI_ICON), 0.5, 0.5);
+					mg.aimage(gobIconTex(gob, resname, e.catalogId, e.subsystem), new Coord(sx - vx, sy - vy), new Coord(POI_ICON, POI_ICON), 0.5, 0.5);
 					gobMarkers.add(new GobMarker(gob.id, e, wx, wy, sx, sy));
 				}
 			}
@@ -839,6 +885,55 @@ public class MasterMapWindow extends Window {
 	private void selectGobMarker(GobMarker m) {
 		selType = 3; selGobId = m.gobId; selGobMarker = m; selGobAnchored = anchored();
 		selPoi = null;
+	}
+
+	/** Draw translucent highlighted squares over live claim tile-extents (Claims = extent; the claim object stays a marker). */
+	private void drawClaimExtents(GOut g, double cxs, double cys, double tz) {
+		if (browsing() || !paletteOn[P_CLAIMS])
+			return;
+		try {
+			if (ui == null || ui.sess == null || ui.sess.glob == null || ui.sess.glob.map == null)
+				return;
+			MCache mc = ui.sess.glob.map;
+			GeolocManager geo = geoloc();
+			boolean anch = (geo != null) && geo.isAnchored();
+			synchronized (mc.grids) {
+				for (Map.Entry<Coord, MCache.Grid> en : mc.grids.entrySet()) {
+					MCache.Overlay[] ols;
+					try { ols = en.getValue().ols.toArray(new MCache.Overlay[0]); } catch (Throwable t) { continue; }
+					for (MCache.Overlay ol : ols) {
+						int id = olid(ol.mask);
+						if (id < 0 || id > 3) // claim overlays only: ids 0,1 personal; 2,3 village
+							continue;
+						drawClaimBox(g, cxs, cys, tz, anch, geo, en.getKey(), ol.c1, ol.c2, id);
+					}
+				}
+			}
+		} catch (Throwable t) {
+		}
+	}
+
+	private static int olid(int mask) {
+		for (int i = 0; i < 31; i++)
+			if ((mask & (1 << i)) != 0)
+				return (i);
+		return (-1);
+	}
+
+	private void drawClaimBox(GOut g, double cxs, double cys, double tz, boolean anch, GeolocManager geo, Coord gc, Coord c1, Coord c2, int id) {
+		Coord fg = (anch && geo != null) ? geo.sessionTileToFerine(gc) : gc; // grid -> Global grid (anchor offset is grid-level)
+		double wx0 = fg.x + c1.x / (double) cmaps.x, wy0 = fg.y + c1.y / (double) cmaps.y;
+		double wx1 = fg.x + (c2.x + 1) / (double) cmaps.x, wy1 = fg.y + (c2.y + 1) / (double) cmaps.y; // claim covers the tile -> +1
+		int sx0 = (int) Math.round(cxs + (wx0 - viewCx) * tz), sy0 = (int) Math.round(cys + (wy0 - viewCy) * tz);
+		int sx1 = (int) Math.round(cxs + (wx1 - viewCx) * tz), sy1 = (int) Math.round(cys + (wy1 - viewCy) * tz);
+		if (sx1 <= sx0 || sy1 <= sy0)
+			return;
+		Color base = (id >= 2) ? new Color(0xC2, 0x4B, 0x3F) : new Color(0xC1, 0x9A, 0x3E); // village red-brown, personal gold
+		g.chcolor(new Color(base.getRed(), base.getGreen(), base.getBlue(), 46));
+		cfill(g, sx0, sy0, sx1 - sx0, sy1 - sy0);
+		g.chcolor(new Color(base.getRed(), base.getGreen(), base.getBlue(), 175));
+		cbox(g, sx0, sy0, sx1 - sx0, sy1 - sy0);
+		g.chcolor();
 	}
 
 	private int[] extentScreen(double cxs, double cys, double tz) {
