@@ -6,12 +6,16 @@ import java.util.Map;
 import static haven.MCache.cmaps;
 
 /**
- * Draws the Master Map scene INSIDE the viewport's GL scissor: the tile layer first (stored tiles
- * + live detailed grids, all under one GL translate+scale so the whole surface pans/zooms as one),
- * then delegates the overlays (claims, markers, grid, you-are-here) to {@link MapLayerRenderer}.
+ * Draws the Master Map scene clipped to the viewport the MiniMap way (no glScissor): the tile layer
+ * first (stored tiles + live detailed grids, all under one GL translate+scale so the whole surface
+ * pans/zooms as one), then delegates the overlays (claims, markers, grid, you-are-here) to
+ * {@link MapLayerRenderer}.
  *
- * <p>No manual clamping — the scissor set by {@link MapViewportWidget} clips every primitive.
- * Tile edges come from world-coordinate math shared between neighbours, so there are no seams.
+ * <p>Image/text blits are clipped geometrically by Tex.crender to the GOut's ul/sz (resolution-
+ * independent, correct on Retina). Raw vector primitives (frect/line/rect) are clamped to the inner
+ * viewport rect by {@link #clampFrect}/{@link #clampHLine}/{@link #clampVLine}/{@link #clampRect} in
+ * pure logical-int math. Tile edges come from world-coordinate math shared between neighbours, so
+ * there are no seams.
  */
 public final class MapSceneRenderer {
 	private final MapLayerRenderer layers = new MapLayerRenderer();
@@ -32,21 +36,22 @@ public final class MapSceneRenderer {
 		// viewport-local GOut for marker blits (image() clips to its own sz as a safety net)
 		GOut mg = g.reclip(new Coord(vx, vy), new Coord(vw, vh));
 
-		// faint grid (only when tiles are readable) — lines land exactly on tile edges
+		// faint grid (only when tiles are readable) — lines land exactly on tile edges; routed through
+		// the clamp helpers for safety (the loop already breaks at the viewport edge)
 		if (tz >= 12 && haveTiles && host.paletteOn(MasterMapWindow.P_TILES)) {
 			g.chcolor(MapViewportWidget.gridColor());
 			int fx0 = (int) Math.floor(xf.screenToWorldX(vx));
-			for (int fx = fx0; ; fx++) { int sx = xf.tileEdgeX(fx); if (sx > vx + vw) break; if (sx >= vx) g.line(new Coord(sx, vy), new Coord(sx, vy + vh), 1); }
+			for (int fx = fx0; ; fx++) { int sx = xf.tileEdgeX(fx); if (sx > vx + vw) break; if (sx >= vx) clampVLine(g, vp, vy, vy + vh, sx); }
 			int fy0 = (int) Math.floor(xf.screenToWorldY(vy));
-			for (int fy = fy0; ; fy++) { int sy = xf.tileEdgeY(fy); if (sy > vy + vh) break; if (sy >= vy) g.line(new Coord(vx, sy), new Coord(vx + vw, sy), 1); }
+			for (int fy = fy0; ; fy++) { int sy = xf.tileEdgeY(fy); if (sy > vy + vh) break; if (sy >= vy) clampHLine(g, vp, vx, vx + vw, sy); }
 			g.chcolor();
 		}
 
-		// mapped-extent shadow (clipped by the scissor — no screen-sized alpha fill)
+		// mapped-extent shadow (clamped to the viewport — no screen-sized alpha fill)
 		int[] ext = (!browse && !tiles.isEmpty()) ? extentScreen(xf, tiles) : null;
 		if (ext != null && host.paletteOn(MasterMapWindow.P_TILES)) {
 			g.chcolor(new Color(0, 0, 0, 90));
-			g.frect(new Coord(ext[0] + 3, ext[1] + 3), new Coord(ext[2], ext[3]));
+			clampFrect(g, vp, ext[0] + 3, ext[1] + 3, ext[2], ext[3]);
 			g.chcolor();
 		}
 
@@ -76,10 +81,10 @@ public final class MapSceneRenderer {
 			sg.gl.glPopMatrix();
 		}
 
-		// extent frame outline (over the tiles)
+		// extent frame outline (over the tiles), each side clamped to the viewport
 		if (ext != null && host.paletteOn(MasterMapWindow.P_TILES)) {
 			g.chcolor(MasterMapTheme.GOLD_DARK);
-			g.rect(new Coord(ext[0] - 1, ext[1] - 1), new Coord(ext[2] + 2, ext[3] + 2));
+			clampRect(g, vp, ext[0] - 1, ext[1] - 1, ext[2] + 2, ext[3] + 2);
 			g.chcolor();
 		}
 
@@ -140,5 +145,50 @@ public final class MapSceneRenderer {
 			return (null);
 		int x = xf.tileEdgeX(ext[0]), y = xf.tileEdgeY(ext[1]);
 		return (new int[] {x, y, xf.tileEdgeX(ext[2] + 1) - x, xf.tileEdgeY(ext[3] + 1) - y});
+	}
+
+	// ---- logical-int clip helpers (the MiniMap-style vector clip) ----------------------
+	// crender clips every image/text blit to the GOut's ul/sz, but raw vector primitives
+	// (frect/line/rect/fellipse) are NOT clipped by anything. These intersect each vector with the
+	// inner viewport rect [vx,vy,vw,vh] in pure logical integer math (resolution-independent, correct
+	// on Retina) so nothing bleeds outside the well now that the glScissor is gone. The viewport rect
+	// covers x in [vx, vx+vw], y in [vy, vy+vh].
+
+	/** Fill the part of (x,y,w,h) that lies inside the inner viewport rect; draws nothing if empty. */
+	static void clampFrect(GOut g, MapViewportWidget vp, int x, int y, int w, int h) {
+		int vx = vp.vx(), vy = vp.vy(), vw = vp.vw(), vh = vp.vh();
+		int x0 = Math.max(x, vx), y0 = Math.max(y, vy);
+		int x1 = Math.min(x + w, vx + vw), y1 = Math.min(y + h, vy + vh);
+		if (x1 > x0 && y1 > y0)
+			g.frect(new Coord(x0, y0), new Coord(x1 - x0, y1 - y0));
+	}
+
+	/** Draw a 1px horizontal segment at y from x0..x1, clamped to the viewport (nothing if y outside). */
+	static void clampHLine(GOut g, MapViewportWidget vp, int x0, int x1, int y) {
+		int vx = vp.vx(), vy = vp.vy(), vw = vp.vw(), vh = vp.vh();
+		if (y < vy || y > vy + vh)
+			return;
+		int a = Math.max(Math.min(x0, x1), vx), b = Math.min(Math.max(x0, x1), vx + vw);
+		if (b >= a)
+			g.line(new Coord(a, y), new Coord(b, y), 1);
+	}
+
+	/** Draw a 1px vertical segment at x from y0..y1, clamped to the viewport (nothing if x outside). */
+	static void clampVLine(GOut g, MapViewportWidget vp, int y0, int y1, int x) {
+		int vx = vp.vx(), vy = vp.vy(), vw = vp.vw(), vh = vp.vh();
+		if (x < vx || x > vx + vw)
+			return;
+		int a = Math.max(Math.min(y0, y1), vy), b = Math.min(Math.max(y0, y1), vy + vh);
+		if (b >= a)
+			g.line(new Coord(x, a), new Coord(x, b), 1);
+	}
+
+	/** Draw a 1px outline of (x,y,w,h) with each side clamped to the viewport (matches GOut.rect bounds). */
+	static void clampRect(GOut g, MapViewportWidget vp, int x, int y, int w, int h) {
+		int top = y, bot = y + h - 1, left = x, right = x + w - 1;
+		clampHLine(g, vp, left, right, top);
+		clampHLine(g, vp, left, right, bot);
+		clampVLine(g, vp, top, bot, left);
+		clampVLine(g, vp, top, bot, right);
 	}
 }

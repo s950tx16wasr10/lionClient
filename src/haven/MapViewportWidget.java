@@ -13,14 +13,16 @@ import static haven.MCache.tilesz;
  * The Master Map's map area as a REAL clipped viewport widget. Owns:
  * <ul>
  *   <li>the map well/frame chrome,</li>
- *   <li>the GL scissor clip (nothing draws outside the inner rect),</li>
+ *   <li>the viewport clip (nothing draws outside the inner rect): crender for images, logical-int
+ *       clamp helpers for vectors — exactly like the in-game MiniMap, no glScissor,</li>
  *   <li>pan/zoom state and the world&lt;-&gt;screen {@link MapTransform},</li>
  *   <li>input: drag = pan, wheel = zoom about the cursor, click = select, hover.</li>
  * </ul>
  *
- * <p>{@link #draw} paints the well background, sets the scissor to the inner rect, draws the scene
- * (tiles + overlays) with NO manual clamping (the scissor clips), disables the scissor, then draws
- * the frame/border ON TOP so panned content sits behind it.
+ * <p>{@link #draw} paints the well background, draws the scene (tiles + overlays) clipped to the inner
+ * rect the MiniMap way (Tex.crender clips every image/text blit to the GOut's ul/sz; raw vector
+ * primitives are clamped in logical-int math by the scene/layer renderers), then draws the
+ * frame/border ON TOP so panned content sits behind it.
  *
  * <p>The window embeds this widget in its map area and reads the current selection through the
  * getters; the toolbar Fit/Cur/+/- call the public viewport methods.
@@ -214,31 +216,14 @@ public class MapViewportWidget extends Widget {
 		initViewIfNeeded();
 		xf = new MapTransform(viewCx, viewCy, zoom, Math.max(16, tiles.tileSize()), vx, vy, vw, vh);
 
-		// ---- GL scissor: clip the scene to the inner viewport rect ----
-		// glScissor (like glViewport) operates in PHYSICAL framebuffer pixels and is NOT affected by
-		// the logical glOrtho projection the UI draws under. On a HiDPI/Retina backing the framebuffer
-		// is a multiple of the logical AWT size (typically 2x), so g.ul/vx/vy/vw/vh (all logical) must
-		// be scaled to physical px or the scissor lands at the wrong, shrunken sub-region. Read the
-		// live GL viewport (physical) and derive the logical->physical scale from it. On a 1x display
-		// the scale is 1.0 so behaviour is unchanged. Origin is BOTTOM-LEFT.
-		final int[] glvp = new int[4];
-		g.gl.glGetIntegerv(com.jogamp.opengl.GL.GL_VIEWPORT, glvp, 0);
-		final int rootW = Math.max(1, g.root().sz.x), rootH = Math.max(1, g.root().sz.y);
-		final double sxk = glvp[2] / (double) rootW, syk = glvp[3] / (double) rootH;
-		final int sgx = (int) Math.round((g.ul.x + vx) * sxk);
-		final int sgy = (int) Math.round(glvp[3] - (g.ul.y + vy + vh) * syk);
-		final int sgw = Math.max(0, (int) Math.round(vw * sxk));
-		final int sgh = Math.max(0, (int) Math.round(vh * syk));
-		boolean scissored = false;
-		try {
-			g.gl.glEnable(com.jogamp.opengl.GL.GL_SCISSOR_TEST);
-			g.gl.glScissor(sgx, sgy, sgw, sgh);
-			scissored = true;
-			scene.draw(g, this);
-		} finally {
-			if (scissored)
-				g.gl.glDisable(com.jogamp.opengl.GL.GL_SCISSOR_TEST);
-		}
+		// ---- clip the scene to the inner viewport rect, exactly like the in-game MiniMap ----
+		// NO glScissor: glScissor operates in PHYSICAL framebuffer pixels and breaks on HiDPI/Retina
+		// backings (it lands at the wrong, shrunken sub-region). Instead the scene relies on Tex.crender
+		// (image/aimage/text-as-image are clipped geometrically to the GOut's ul/sz, resolution-independent)
+		// for all blits, and on the clamp helpers in MapSceneRenderer/MapLayerRenderer for raw vector
+		// primitives (frect/line/rect/fellipse), which clip in pure logical-int math. This matches what
+		// the MiniMap does and is correct on every display scale.
+		scene.draw(g, this);
 
 		// frame/border on top so panned content reads as "behind the window"
 		g.chcolor(MasterMapTheme.GOLD_DARK);

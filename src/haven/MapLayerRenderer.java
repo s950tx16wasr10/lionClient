@@ -11,11 +11,13 @@ import static haven.MCache.cmaps;
 import static haven.MCache.tilesz;
 
 /**
- * Overlay layers for the Master Map viewport, drawn INSIDE the GL scissor (so nothing bleeds out):
+ * Overlay layers for the Master Map viewport, clipped to the inner rect the MiniMap way (no glScissor):
  * claim extents (one merged rectangle per claim id, selectable), Auto-POI / claim-object / travel
  * markers (from live gobs, framed gob icons), and the you-are-here marker. The grid lines live in
- * {@link MapSceneRenderer} (they belong to the tile pass). All coordinates are widget-local; the
- * scissor clips — there is no manual per-primitive clamping.
+ * {@link MapSceneRenderer} (they belong to the tile pass). All coordinates are widget-local; marker
+ * icons are blitted through {@code aimage} (crender-clipped to the viewport GOut), and every raw vector
+ * primitive (claim fill/outline, marker frame, you-are-here box) is routed through
+ * {@link MapSceneRenderer#clampFrect}/{@link MapSceneRenderer#clampRect} so nothing bleeds out.
  */
 public final class MapLayerRenderer {
 	public static final int POI_ICON = 28;
@@ -91,10 +93,10 @@ public final class MapLayerRenderer {
 				Color c = (id >= 2) ? new Color(0xC2, 0x4B, 0x3F) : new Color(0xC1, 0x9A, 0x3E);
 				boolean sel = (vp.selClaimId() == id);
 				g.chcolor(new Color(c.getRed(), c.getGreen(), c.getBlue(), sel ? 120 : 90));
-				g.frect(new Coord(sx0, sy0), new Coord(sx1 - sx0, sy1 - sy0));
+				MapSceneRenderer.clampFrect(g, vp, sx0, sy0, sx1 - sx0, sy1 - sy0);
 				g.chcolor(new Color(c.getRed(), c.getGreen(), c.getBlue(), 235));
-				g.rect(new Coord(sx0, sy0), new Coord(sx1 - sx0, sy1 - sy0));
-				if (sel) g.rect(new Coord(sx0 - 1, sy0 - 1), new Coord(sx1 - sx0 + 2, sy1 - sy0 + 2));
+				MapSceneRenderer.clampRect(g, vp, sx0, sy0, sx1 - sx0, sy1 - sy0);
+				if (sel) MapSceneRenderer.clampRect(g, vp, sx0 - 1, sy0 - 1, sx1 - sx0 + 2, sy1 - sy0 + 2);
 				g.chcolor();
 				claimHits.add(new int[] {id, sx0, sy0, sx1 - sx0, sy1 - sy0, mxx[id] - mnx[id] + 1, mxy[id] - mny[id] + 1});
 			}
@@ -168,7 +170,7 @@ public final class MapLayerRenderer {
 					boolean hov = (gob.id == vp.hoveredGobId());
 					if (sel || hov) {
 						g.chcolor(sel ? MasterMapTheme.STATUS_OK : MasterMapTheme.GOLD_TEXT);
-						g.rect(new Coord(sx - POI_ICON / 2 - 2, sy - POI_ICON / 2 - 2), new Coord(POI_ICON + 4, POI_ICON + 4));
+						MapSceneRenderer.clampRect(g, vp, sx - POI_ICON / 2 - 2, sy - POI_ICON / 2 - 2, POI_ICON + 4, POI_ICON + 4);
 						g.chcolor();
 					}
 					mg.aimage(gobIconTex(gob, resname, e.catalogId, e.subsystem), new Coord(sx - vx, sy - vy), new Coord(POI_ICON, POI_ICON), 0.5, 0.5);
@@ -191,9 +193,9 @@ public final class MapLayerRenderer {
 		if (px < vx || px > vx + vw || py < vy || py > vy + vh)
 			return;
 		g.chcolor(MasterMapTheme.STATUS_OK);
-		g.frect(new Coord(px - 4, py - 4), new Coord(8, 8));
+		MapSceneRenderer.clampFrect(g, vp, px - 4, py - 4, 8, 8);
 		g.chcolor(MasterMapTheme.TEXT_DARK);
-		g.rect(new Coord(px - 4, py - 4), new Coord(8, 8));
+		MapSceneRenderer.clampRect(g, vp, px - 4, py - 4, 8, 8);
 		g.chcolor();
 	}
 
