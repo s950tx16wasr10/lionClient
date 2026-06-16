@@ -86,10 +86,11 @@ public class MasterMapWindow extends Window {
 	// primitive is clamped to this so nothing bleeds across the rest of the game (GOut has no
 	// GL scissor — frect/line never clip, and image() only clips to the GOut's own sz).
 	private int vx, vy, vw, vh;
-	// Snapped projection (set each frame in drawCanvas): integer tile size + integer world-origin so a
-	// tile is always tsI px and sits at oxI+grid*tsI — adjacent tiles share an exact edge (no seams)
-	// and never change size while panning (no resize jitter). All map elements project through prjX/prjY.
-	private int tsI = 1, oxI, oyI;
+	// Screen projection for the OVERLAYS (markers/claims/player/grid) — world grid coord -> client px,
+	// aligned with the GL-scaled tile canvas. The TILES themselves are drawn under a single GL
+	// translate+scale (like the minimap), so the whole canvas pans/zooms as one surface instead of
+	// each tile being repositioned/resized per frame.
+	private double tzF, cxsF, cysF;
 
 	// session browsing (Sessions mode) — loaded off the worker thread
 	static final class SessionRow {
@@ -125,6 +126,8 @@ public class MasterMapWindow extends Window {
 	private long hoveredGobId = -1, selGobId = -1;
 	private GobMarker selGobMarker;
 	private boolean selGobAnchored;
+	private final List<int[]> claimHits = new ArrayList<int[]>(); // [id, x, y, w, h, tilesW, tilesH]
+	private int selClaimId = -1, selClaimTilesW, selClaimTilesH;
 	private int markRefreshTick = 0, dbgTick = 0;
 	private static final Map<String, Tex> POI_ICONS = new HashMap<String, Tex>();
 	private static final Map<String, Tex> GOB_ICONS = new HashMap<String, Tex>(); // gob's own icon, framed, keyed by resname
@@ -262,23 +265,15 @@ public class MasterMapWindow extends Window {
 		return (det != null) ? det : flat;
 	}
 
-	/** Project a world grid coord to a client x/y through the snapped frame (integer tile grid). */
-	private int prjX(double w) { return (oxI + (int) Math.round(w * tsI)); }
-	private int prjY(double w) { return (oyI + (int) Math.round(w * tsI)); }
+	/** Project a world grid coord to a client x/y for the screen-space overlays (aligns with the tile canvas). */
+	private int prjX(double w) { return ((int) Math.round(cxsF + (w - viewCx) * tzF)); }
+	private int prjY(double w) { return ((int) Math.round(cysF + (w - viewCy) * tzF)); }
 
-	/**
-	 * Blit one grid texture at the integer world grid cell (fx,fy): position oxI+fx*tsI, fixed size
-	 * tsI. Because every tile is the same integer size on an integer grid, adjacent tiles share an
-	 * exact edge (no swimming seams) AND tiles never change size while panning (no resize jitter) —
-	 * panning only moves the integer origin. mg is reclipped to the viewport so the scaled blit clips.
-	 */
-	private void blitTile(GOut mg, Tex t, int fx, int fy) {
+	/** Blit one grid Tex at world grid cell (cgx,cgy) inside the GL-scaled canvas (logical = tile units). */
+	private void blitTileScaled(GOut sg, Tex t, int cgx, int cgy, Coord tc, Coord half) {
 		if (t == null)
 			return;
-		int sx = oxI + fx * tsI, sy = oyI + fy * tsI;
-		if (sx + tsI <= vx || sy + tsI <= vy || sx >= vx + vw || sy >= vy + vh)
-			return;
-		mg.image(t, new Coord(sx - vx, sy - vy), new Coord(tsI, tsI));
+		sg.image(t, new Coord(cgx * cmaps.x - tc.x + half.x, cgy * cmaps.y - tc.y + half.y), new Coord(cmaps.x, cmaps.y));
 	}
 
 	// ---- regions ----------------------------------------------------------------------
@@ -597,31 +592,19 @@ public class MasterMapWindow extends Window {
 		boolean anch = anchored();
 		boolean browse = browsing();
 		double tz = tileSize * zoom;
-		double cxs = vx + vw / 2.0, cys = vy + vh / 2.0;
-		// snap the projection: fixed integer tile size + integer world origin (see blitTile)
-		tsI = Math.max(1, (int) Math.round(tz));
-		oxI = (int) Math.round(cxs - viewCx * tsI);
-		oyI = (int) Math.round(cys - viewCy * tsI);
-		GOut mg = g.reclip(new Coord(vx, vy), new Coord(vw, vh)); // image() blits clip to this sz
+		cxsF = vx + vw / 2.0; cysF = vy + vh / 2.0; tzF = tz; // screen projection for the overlays
+		GOut mg = g.reclip(new Coord(vx, vy), new Coord(vw, vh)); // viewport GOut for marker blits
 		boolean haveTiles = !tileTex.isEmpty() || (!browse && liveAvailable());
-		// faint grid (only when tiles are large enough to read) — lines fall exactly on tile edges
-		if (tsI >= 12 && haveTiles) {
+		// faint grid (only when tiles are large enough to read) — lines fall on tile edges
+		if (tz >= 12 && haveTiles) {
 			g.chcolor(GRID);
-			int fx0 = (int) Math.floor(viewCx - (vw / 2.0) / tsI);
-			for (int fx = fx0; ; fx++) {
-				int sx = prjX(fx);
-				if (sx > vx + vw) break;
-				cvline(g, sx, vy, vh);
-			}
-			int fy0 = (int) Math.floor(viewCy - (vh / 2.0) / tsI);
-			for (int fy = fy0; ; fy++) {
-				int sy = prjY(fy);
-				if (sy > vy + vh) break;
-				chline(g, vx, sy, vw);
-			}
+			int fx0 = (int) Math.floor(viewCx - (vw / 2.0) / tz);
+			for (int fx = fx0; ; fx++) { int sx = prjX(fx); if (sx > vx + vw) break; cvline(g, sx, vy, vh); }
+			int fy0 = (int) Math.floor(viewCy - (vh / 2.0) / tz);
+			for (int fy = fy0; ; fy++) { int sy = prjY(fy); if (sy > vy + vh) break; chline(g, vx, sy, vw); }
 			g.chcolor();
 		}
-		// mapped-extent frame (shadow behind tiles): committed globals, or the browsed session
+		// mapped-extent frame (shadow behind tiles)
 		int[] ext = (!browse && !tileTex.isEmpty()) ? extentScreen() : null;
 		if (ext != null) {
 			g.chcolor(new Color(0, 0, 0, 90));
@@ -629,25 +612,26 @@ public class MasterMapWindow extends Window {
 			g.chcolor();
 		}
 		int drawn = 0;
-		if (paletteOn[P_TILES]) { // Tiles layer toggle (Layer Palette)
-			if (browse) {
-				// browsed session's local observed tiles (session-grid frame; no anchor needed)
-				for (Map.Entry<Long, Tex> e : tileTex.entrySet()) {
-					long key = e.getKey();
-					blitTile(mg, bestTileTex(key, e.getValue()), (int) (key >> 32), (int) key);
-					drawn++;
-				}
-			} else {
-				// stored tiles: committed globals when anchored, else the CURRENT session's observed
-				// tiles (so the local Overview shows the whole explored area, not just loaded grids)
-				for (Map.Entry<Long, Tex> e : tileTex.entrySet()) {
-					long key = e.getKey();
-					blitTile(mg, bestTileTex(key, e.getValue()), (int) (key >> 32), (int) key);
-					drawn++;
-				}
-				// live grids straight off the minimap (current surroundings; identical to the in-game minimap)
-				drawn += drawLiveGrids(mg, anch);
+		if (paletteOn[P_TILES]) {
+			// ---- ONE GL translate+scale for the whole tile canvas: drag = translate, zoom = scale ----
+			double scale = Math.max(0.02, tz / (double) cmaps.x); // cmaps logical px -> tz screen px
+			double ctx = viewCx * cmaps.x, cty = viewCy * cmaps.y; // view centre in logical (tile) units
+			Coord tc = new Coord((int) Math.floor(ctx), (int) Math.floor(cty));
+			double fracX = ctx - tc.x, fracY = cty - tc.y;          // sub-tile remainder -> smooth pan
+			Coord hsz = new Coord(Math.max(1, (int) Math.round(vw / scale)), Math.max(1, (int) Math.round(vh / scale)));
+			Coord half = hsz.div(2);
+			GOut sg = mg.reclip(mg.ul.mul((1 - scale) / scale), hsz); // minimap clip trick: logical clip maps to the viewport
+			sg.gl.glPushMatrix();
+			sg.scale(scale);
+			sg.gl.glTranslated(-fracX, -fracY, 0);
+			for (Map.Entry<Long, Tex> e : tileTex.entrySet()) {
+				long key = e.getKey();
+				blitTileScaled(sg, bestTileTex(key, e.getValue()), (int) (key >> 32), (int) key, tc, half);
+				drawn++;
 			}
+			if (!browse) // live grids straight off the minimap (current surroundings)
+				drawn += drawLiveGrids(sg, anch, tc, half);
+			sg.gl.glPopMatrix();
 		}
 		if (ext != null && paletteOn[P_TILES]) {
 			g.chcolor(MasterMapTheme.GOLD_DARK);
@@ -712,8 +696,8 @@ public class MasterMapWindow extends Window {
 		}
 	}
 
-	/** Draw the live minimap grids around the player; returns the count drawn. */
-	private int drawLiveGrids(GOut mg, boolean anch) {
+	/** Draw the live minimap grids around the player into the GL-scaled canvas; returns the count drawn. */
+	private int drawLiveGrids(GOut sg, boolean anch, Coord tc, Coord half) {
 		int n = 0;
 		try {
 			if (!liveAvailable())
@@ -723,7 +707,7 @@ public class MasterMapWindow extends Window {
 			Coord pc = m.getPlayerGridCoord();
 			if (pc == null)
 				return (0);
-			int rad = Math.min(64, (int) Math.ceil(Math.max(vw, vh) / (2.0 * tsI)) + 2);
+			int rad = Math.min(64, (int) Math.ceil(Math.max(vw, vh) / (2.0 * Math.max(1.0, tzF))) + 2);
 			for (int dy = -rad; dy <= rad; dy++) {
 				for (int dx = -rad; dx <= rad; dx++) {
 					Coord cg = pc.add(dx, dy);
@@ -731,7 +715,7 @@ public class MasterMapWindow extends Window {
 					if (t == null)
 						continue;
 					Coord w = (anch && geo != null) ? geo.sessionTileToFerine(cg) : cg;
-					blitTile(mg, t, w.x, w.y); // snapped integer grid -> no seams, no resize
+					blitTileScaled(sg, t, w.x, w.y, tc, half);
 					n++;
 				}
 			}
@@ -900,7 +884,19 @@ public class MasterMapWindow extends Window {
 
 	private void selectGobMarker(GobMarker m) {
 		selType = 3; selGobId = m.gobId; selGobMarker = m; selGobAnchored = anchored();
-		selPoi = null;
+		selPoi = null; selClaimId = -1;
+	}
+
+	/** Select a claim extent under a map click; returns true if one was hit. */
+	private boolean selectClaimAt(Coord c) {
+		for (int[] h : claimHits) {
+			if (hit(c, h[1], h[2], h[3], h[4])) {
+				selType = 4; selClaimId = h[0]; selClaimTilesW = h[5]; selClaimTilesH = h[6];
+				selPoi = null; selGobMarker = null;
+				return (true);
+			}
+		}
+		return (false);
 	}
 
 	/**
@@ -910,6 +906,7 @@ public class MasterMapWindow extends Window {
 	 * same id is merged into one bounding rectangle (a claim is a single rectangle you extend).
 	 */
 	private void drawClaimExtents(GOut g) {
+		claimHits.clear();
 		if (browsing() || !paletteOn[P_CLAIMS])
 			return;
 		try {
@@ -957,11 +954,14 @@ public class MasterMapWindow extends Window {
 				if (sx1 <= sx0 || sy1 <= sy0)
 					continue;
 				Color c = (id >= 2) ? new Color(0xC2, 0x4B, 0x3F) : new Color(0xC1, 0x9A, 0x3E); // village red-brown, personal gold
-				g.chcolor(new Color(c.getRed(), c.getGreen(), c.getBlue(), 46));
+				boolean sel = (selClaimId == id);
+				g.chcolor(new Color(c.getRed(), c.getGreen(), c.getBlue(), sel ? 120 : 90)); // less transparent so it's clearly visible
 				cfill(g, sx0, sy0, sx1 - sx0, sy1 - sy0);
-				g.chcolor(new Color(c.getRed(), c.getGreen(), c.getBlue(), 175));
+				g.chcolor(new Color(c.getRed(), c.getGreen(), c.getBlue(), 235));
 				cbox(g, sx0, sy0, sx1 - sx0, sy1 - sy0);
+				if (sel) cbox(g, sx0 - 1, sy0 - 1, sx1 - sx0 + 2, sy1 - sy0 + 2);
 				g.chcolor();
+				claimHits.add(new int[] {id, sx0, sy0, sx1 - sx0, sy1 - sy0, mxx[id] - mnx[id] + 1, mxy[id] - mny[id] + 1});
 			}
 		} catch (Throwable t) {
 		}
@@ -1017,6 +1017,8 @@ public class MasterMapWindow extends Window {
 			drawPoiInspector(g);
 		else if (selType == 3)
 			drawGobInspector(g);
+		else if (selType == 4)
+			drawClaimInspector(g);
 		else
 			drawEmptyInspector(g);
 		g.chcolor(MasterMapTheme.WOOD_DARK);
@@ -1167,6 +1169,33 @@ public class MasterMapWindow extends Window {
 		MasterMapTheme.text(g, "Marks workspace.", x + 2, y + 32, MasterMapTheme.TEXT_MUTED);
 	}
 
+	private void drawClaimInspector(GOut g) {
+		boolean village = (selClaimId >= 2);
+		MasterMapTheme.well(g, rightX + 10, bodyY + 12, 34, 34);
+		Color c = village ? MasterMapTheme.STATUS_PRIVATE : MasterMapTheme.GOLD;
+		g.chcolor(c);
+		g.frect(new Coord(rightX + 16, bodyY + 18), new Coord(22, 22));
+		g.chcolor();
+		MasterMapTheme.text(g, village ? "Village Claim" : "Personal Claim", rightX + 52, bodyY + 14, MasterMapTheme.GOLD);
+		MasterMapTheme.text(g, "Claim extent", rightX + 52, bodyY + 32, MasterMapTheme.TEXT_MUTED);
+		MasterMapTheme.divider(g, rightX + 8, bodyY + INSP_HEADER_H, rightW - 16);
+		int x = rightX + 8, w = rightW - 16, y = bodyY + INSP_HEADER_H + 8;
+		long area = (long) selClaimTilesW * selClaimTilesH;
+		String[][] kv = {
+			{"Type", village ? "Village claim" : "Personal claim"},
+			{"Size", selClaimTilesW + " x " + selClaimTilesH},
+			{"Area", area + " tiles"},
+			{"Layer", "Surface"},
+		};
+		for (String[] row : kv) { ledgerRow(g, x, y, w, row[0], row[1]); y += ROW_H; }
+		MasterMapTheme.divider(g, x, y + 4, w);
+		y += 12;
+		MasterMapTheme.wood(g, x, y, w, CTRL_H, "Clear", false);
+		inspHits.add(new int[] {1, x, y, w, CTRL_H});
+		y += CTRL_H + 10;
+		MasterMapTheme.text(g, "Boundary read live from the claim overlay.", x + 2, y, MasterMapTheme.TEXT_MUTED);
+	}
+
 	private void drawStatusBar(GOut g) {
 		MasterMapTheme.frame(g, stX, stY, stW, STATUS_H, MasterMapTheme.PANEL);
 		int leftZ = (int) (stW * 0.45);
@@ -1273,7 +1302,7 @@ public class MasterMapWindow extends Window {
 		for (haven.geoloc.PoiSummary p : marks) {
 			if (p.id == id) {
 				selPoi = p;
-				selType = 2;
+				selType = 2; selClaimId = -1; selGobMarker = null;
 				if (p.ferineX != null && anchored() && !browsing()) { viewCx = p.ferineX + 0.5; viewCy = p.ferineY + 0.5; }
 				return;
 			}
@@ -1505,12 +1534,12 @@ public class MasterMapWindow extends Window {
 		selLayer = activeLayer;
 		selBrowse = browsing();
 		selHasTile = tileTex.containsKey(((long) selFx << 32) | (selFy & 0xFFFFFFFFL));
-		selType = 1;
+		selType = 1; selClaimId = -1; selGobMarker = null; selPoi = null;
 	}
 
 	private void inspAction(int code) {
 		switch (code) {
-			case 1: selType = 0; selPoi = null; selGobMarker = null; break; // Clear
+			case 1: selType = 0; selPoi = null; selGobMarker = null; selClaimId = -1; break; // Clear
 			case 2: viewCx = selFx + 0.5; viewCy = selFy + 0.5; break;      // Center on selected tile
 			case 5:                                                         // Center on selected POI (ferine_x is a tile coord -> grid)
 				if (selPoi != null && selPoi.ferineX != null && anchored()) {
@@ -1568,9 +1597,12 @@ public class MasterMapWindow extends Window {
 		if (dragResizer != 0) { dragResizer = 0; ui.grabmouse(null); savePrefs(); return (true); }
 		if (panning) {
 			panning = false; ui.grabmouse(null);
-			// a press that didn't really drag = a click: select the tile underneath
-			if (Math.abs(mc.x - panDown.x) + Math.abs(mc.y - panDown.y) < 5)
-				selectTile(xlate(mc, false));
+			// a press that didn't really drag = a click: select a claim extent, else the tile underneath
+			if (Math.abs(mc.x - panDown.x) + Math.abs(mc.y - panDown.y) < 5) {
+				Coord c = xlate(mc, false);
+				if (!selectClaimAt(c))
+					selectTile(c);
+			}
 			return (true);
 		}
 		return (super.mouseup(mc, button));
