@@ -3,26 +3,40 @@ package haven;
 import haven.geoloc.MapProbeLog;
 
 import java.awt.Color;
-import java.util.Map;
 
 import static haven.MCache.cmaps;
 
 /**
- * Draws the Master Map scene clipped to the viewport the MiniMap way (no glScissor): the tile layer
- * first (stored tiles + live detailed grids, all under one GL translate+scale so the whole surface
- * pans/zooms as one), then delegates the overlays (claims, markers, grid, you-are-here) to
- * {@link MapLayerRenderer}.
+ * Draws the Master Map TERRAIN exactly like the in-game {@link MiniMap}: ONE {@code g.scale} canvas
+ * with every tile drawn at its NATIVE pixel size at a fixed grid position — NOT as per-tile scaled
+ * destination rects. The whole tile surface translates/scales as a single canvas, so dragging at high
+ * zoom no longer resamples each detailed tile per frame (which made the terrain shimmer/"swim").
  *
- * <p>Image/text blits are clipped geometrically by Tex.crender to the GOut's ul/sz (resolution-
- * independent, correct on Retina). Raw vector primitives (frect/line/rect) are clamped to the inner
- * viewport rect by {@link #clampFrect}/{@link #clampHLine}/{@link #clampVLine}/{@link #clampRect} in
- * pure logical-int math. Tile edges come from world-coordinate math shared between neighbours, so
+ * <p>The pass:
+ * <ol>
+ *   <li>fill the inner viewport with a neutral map colour FIRST (the MiniMap's {@code bg} equivalent),
+ *       so any uncovered edge/gap shows the fill, never black — this is the proper fix for the old
+ *       edge "breathing", instead of bringing back per-tile scaling;</li>
+ *   <li>build a child {@code GOut} via the MiniMap reclip-trick, push {@code glScale(scale)} then a
+ *       sub-tile {@code glTranslate(-frac)}, and blit every stored + live grid texture at NATIVE size
+ *       (no destination-size argument) at its fixed grid position;</li>
+ *   <li>draw the overlays (grid lines, claims, markers, extent, you-are-here) at screen coords in the
+ *       viewport-local {@code GOut}, projected through {@link MapTransform} so they align with the
+ *       canvas tiles to within ~1px.</li>
+ * </ol>
+ *
+ * <p>Clipping is the MiniMap way (no glScissor): {@code Tex.crender} clips every image blit to the
+ * GOut's ul/sz (logical px, Retina-safe); raw vector primitives go through the {@code clamp*} helpers
+ * in pure logical-int math. Overlay tile edges come from {@link MapTransform}'s shared canvas math, so
  * there are no seams.
  */
 public final class MapSceneRenderer {
 	/** Below this on-screen scale (grid &lt; ~50px) the viewer uses only simple/flat tiles, no detailed
 	 * PNG fetches — mirrors the in-game minimap's most-zoomed-out level (its min scale is 0.5). */
 	private static final double DETAIL_MIN = 0.5;
+	/** Neutral map fill behind the tiles (the MiniMap's tiled {@code bg} equivalent): uncovered edges/gaps
+	 * show this muted panel colour, never black. */
+	private static final Color MAP_BG = MasterMapTheme.PANEL_DARK;
 
 	private final MapLayerRenderer layers = new MapLayerRenderer();
 	private int liveDrawnCount = 0;
@@ -58,11 +72,19 @@ public final class MapSceneRenderer {
 		double tz = xf.tilePx();
 		boolean haveTiles = !tiles.isEmpty() || (!browse && vp.liveAvailable());
 
-		// viewport-local GOut for marker blits (image() clips to its own sz as a safety net)
+		// viewport-local GOut for the canvas + marker blits (image() clips to its own sz via crender)
 		GOut mg = g.reclip(new Coord(vx, vy), new Coord(vw, vh));
 
-		// faint grid (only when tiles are readable) — lines land exactly on tile edges; routed through
-		// the clamp helpers for safety (the loop already breaks at the viewport edge)
+		// ---- 1) neutral map fill FIRST (the MiniMap 'bg'): any uncovered edge/gap shows this, never
+		// black. This is the proper fix for the old per-tile-scaled "breathing" edge -- the canvas draws
+		// tiles native and may not reach the very edge, so the fill backs it. ----
+		if (host.paletteOn(MasterMapWindow.P_TILES)) {
+			mg.chcolor(MAP_BG);
+			mg.frect(Coord.z, new Coord(vw, vh));
+			mg.chcolor();
+		}
+
+		// faint grid (only when tiles are readable) — lines land on tile edges via the shared canvas math
 		if (tz >= 12 && haveTiles && host.paletteOn(MasterMapWindow.P_TILES)) {
 			g.chcolor(MapViewportWidget.gridColor());
 			int fx0 = (int) Math.floor(xf.screenToWorldX(vx));
@@ -80,28 +102,33 @@ public final class MapSceneRenderer {
 			g.chcolor();
 		}
 
-		// ---- direct per-tile blit: each grid PNG is drawn into its OWN screen rect from the seam-free
-		// edge math, and GL nearest-neighbour scales it. Oversized edge tiles are clipped to the viewport
-		// by crender, so the content always reaches the frame -- no canvas scale-trick, hence no breathing
-		// black border and no pan jitter. (The old reclip(vw/scale)+glScale rounded the drawable region
-		// and offset against `scale` and the pan fraction, so the border margin pulsed and the whole map
-		// snapped around as you panned -- exactly the edge behaviour you saw.)
+		// ---- 2) terrain under ONE g.scale canvas: every tile drawn at NATIVE size at a fixed grid
+		// position; drag = glTranslate, zoom = glScale. No per-tile scaled destination rect, so detailed
+		// tiles are no longer independently resampled each frame (no shimmer), and the surface pans/zooms
+		// as one. ----
 		int drawn = 0;
-		double scale = Math.max(0.02, tz / (double) cmaps.x);
+		final double scale = xf.scale();                 // == zoom (guarded > 0)
+		final int nativeTileSize = xf.nativeTileSize();  // tex pixel width; tiles drawn at this size
 		// Detailed terrain is only worth fetching when a grid is shown big enough to read it; below
-		// DETAIL_MIN (a grid < ~50px) the viewer uses only the instantly-available simple/flat tiles so a
-		// zoomed-out view of hundreds of grids does not fire a storm of detailed PNG fetches.
+		// DETAIL_MIN the viewer uses only the instantly-available simple/flat tiles (no detailed-PNG storm).
 		boolean useDetail = scale >= DETAIL_MIN;
-		if (host.paletteOn(MasterMapWindow.P_TILES)) {
+		if (host.paletteOn(MasterMapWindow.P_TILES) && scale > 0) {
+			// MiniMap reclip-trick: maps the glScaled child GOut's logical clip onto the viewport rect.
+			final GOut sg = mg.reclip(mg.ul.mul((1 - scale) / scale),
+			                          new Coord(xf.hszX(), xf.hszY()));
+			sg.gl.glPushMatrix();
+			sg.scale(scale);                              // ONE scale matrix for the whole canvas
+			sg.gl.glTranslated(-xf.fracX(), -xf.fracY(), 0); // smooth sub-pixel pan at high zoom
 			final int[] count = {0};
 			tiles.forEachStored(useDetail, new TileProvider.TileSink() {
 				public void tile(int fx, int fy, Tex tex) {
-					if (blitTile(mg, vp, tex, fx, fy)) count[0]++;
+					if (blitNative(sg, xf, tex, fx, fy)) count[0]++;
 				}
 			});
 			drawn += count[0];
 			if (!browse)
-				drawn += drawLiveGrids(mg, vp, anch, useDetail);
+				drawn += drawLiveGrids(sg, vp, anch, useDetail);
+			sg.gl.glPopMatrix();
 		}
 
 		probeTiles(vp, xf, scale, useDetail, drawn);
@@ -122,12 +149,12 @@ public final class MapSceneRenderer {
 				                             : "Walk around to map your surroundings.", vx + vw / 2, vy + vh / 2 + 10, MasterMapTheme.TEXT_MUTED);
 		}
 
-		// overlays (all inside the scissor)
+		// overlays (claims/markers/player) — screen coords, aligned to the canvas via MapTransform
 		layers.draw(g, mg, vp);
 	}
 
-	/** Live minimap grids around the player, each blitted into its own screen rect; returns count. */
-	private int drawLiveGrids(GOut mg, MapViewportWidget vp, boolean anch, boolean useDetail) {
+	/** Live minimap grids around the player, each blitted NATIVE into the canvas; returns count. */
+	private int drawLiveGrids(GOut sg, MapViewportWidget vp, boolean anch, boolean useDetail) {
 		int n = 0;
 		try {
 			if (!vp.liveAvailable())
@@ -137,7 +164,8 @@ public final class MapSceneRenderer {
 			Coord pc = (m != null) ? m.getPlayerGridCoord() : null;
 			if (pc == null)
 				return (0);
-			double tzf = Math.max(1.0, vp.xf().tilePx());
+			MapTransform xf = vp.xf();
+			double tzf = Math.max(1.0, xf.tilePx());
 			int rad = Math.min(64, (int) Math.ceil(Math.max(vp.vw(), vp.vh()) / (2.0 * tzf)) + 2);
 			for (int dy = -rad; dy <= rad; dy++) {
 				for (int dx = -rad; dx <= rad; dx++) {
@@ -146,7 +174,7 @@ public final class MapSceneRenderer {
 					if (t == null)
 						continue;
 					Coord w = (anch && geo != null) ? geo.sessionTileToFerine(cg) : cg;
-					if (blitTile(mg, vp, t, w.x, w.y))
+					if (blitNative(sg, xf, t, w.x, w.y))
 						n++;
 				}
 			}
@@ -157,23 +185,18 @@ public final class MapSceneRenderer {
 	}
 
 	/**
-	 * Blit one grid Tex into its exact on-screen rectangle from the seam-free edge math. {@code mg} is
-	 * the viewport-local GOut (origin at the inner rect's vx,vy), so crender clips the tile to the
-	 * viewport: an oversized edge tile is trimmed to the frame, guaranteeing full edge coverage with no
-	 * black margin, and GL's GL_NEAREST filter magnifies the PNG (blocky, instant) when zoomed in.
-	 * Adjacent tiles share the exact same boundary value, so there are no seams. Returns false if the
-	 * tile is null or lies entirely outside the viewport.
+	 * Blit one grid Tex at its fixed grid position inside the {@code glScale}d canvas, at the tex's
+	 * NATIVE pixel size (no destination-size argument — that is exactly what the MiniMap does and is the
+	 * whole point: detailed tiles are never independently resampled). {@code sg} is the child GOut under
+	 * the scale+translate matrix; {@code crender} clips an oversized edge tile to the viewport. The draw
+	 * position is the shared canvas math {@code fx*nativeTileSize - tcX + hszX/2}. Skips null/out-of-view.
 	 */
-	private static boolean blitTile(GOut mg, MapViewportWidget vp, Tex t, int fx, int fy) {
+	private static boolean blitNative(GOut sg, MapTransform xf, Tex t, int fx, int fy) {
 		if (t == null)
 			return (false);
-		MapTransform xf = vp.xf();
 		if (xf.cellOutside(fx, fy))
 			return (false);
-		RectI r = xf.tileRect(fx, fy);
-		int w = Math.max(1, r.x1() - r.x0()), h = Math.max(1, r.y1() - r.y0());
-		// tileRect is in widget-local coords; mg's origin is the inner rect (vx,vy), so subtract it.
-		mg.image(t, new Coord(r.x0() - vp.vx(), r.y0() - vp.vy()), new Coord(w, h));
+		sg.image(t, new Coord((int) xf.tileDrawX(fx), (int) xf.tileDrawY(fy)));
 		return (true);
 	}
 
