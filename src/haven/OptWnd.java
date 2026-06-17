@@ -854,6 +854,12 @@ public class OptWnd extends Window {
 			(new CheckBox(new Coord(280, 365), tab, "Combat info (off/def/bal/ip)") {
 				public void changed(boolean val) { Config.combatInfo = val; Config.saveOptions(); }
 			}).a = Config.combatInfo;
+			(new CheckBox(new Coord(280, 390), tab, "Target marker") {
+				public void changed(boolean val) { Config.combatSword = val; Config.saveOptions(); }
+			}).a = Config.combatSword;
+			(new CheckBox(new Coord(280, 415), tab, "No walk on empty-click in combat") {
+				public void changed(boolean val) { Config.disableMouseActions = val; Config.saveOptions(); }
+			}).a = Config.disableMouseActions;
 		}
 
 		frame = new Frame(new Coord(-10, 20), new Coord(550, 430), this);

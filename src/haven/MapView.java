@@ -705,6 +705,8 @@ public class MapView extends Widget implements DTarget, Console.Directory {
 				if (modflag == 1 && (button == 1)) { // new
 					glob.oc.enqueue(mc);
 					glob.oc.checkqueue();
+				} else if (Config.disableMouseActions && (button == 1) && inCombat()) {
+					// suppress accidental walking during combat
 				} else {
 					glob.oc.clearqueue();
 					wdgmsg("click", c0, Config.assignToTile ? haven.input.TileMath.snap(mc, tilesz.x) : mc, button, modflag); // new
@@ -1085,6 +1087,15 @@ public class MapView extends Widget implements DTarget, Console.Directory {
 		}
 	}
 	
+	private boolean inCombat() {
+		try {
+			UI u = MaidFrame.getCurrentSession().getUI();
+			return (u != null) && (u.fview != null) && !u.fview.lsrel.isEmpty();
+		} catch (Throwable t) {
+			return (false);
+		}
+	}
+
 	private void drawcombatoverlays(GOut g) {
 		UI u = MaidFrame.getCurrentSession().getUI();
 		if (u == null || u.fview == null)
@@ -1105,6 +1116,12 @@ public class MapView extends Widget implements DTarget, Console.Directory {
 						g.chcolor(cur ? Color.YELLOW : Color.WHITE);
 						g.atext("o" + rel.off + " d" + rel.def + " b" + rel.bal + " ip" + rel.ip, gob.sc.add(0, -42), 0.5,
 								1.0);
+					}
+					if (Config.combatSword && cur) {
+						g.chcolor(Color.RED);
+						Coord t = gob.sc.add(0, -52);
+						g.line(t.add(-7, -12), t, 2);
+						g.line(t.add(7, -12), t, 2);
 					}
 				}
 			}
@@ -1408,7 +1425,7 @@ public class MapView extends Widget implements DTarget, Console.Directory {
 		
 		if (Config.combatCross)
 			drawcombathighlight(g);
-		if (Config.combatHalo || Config.combatInfo)
+		if (Config.combatHalo || Config.combatInfo || Config.combatSword)
 			drawcombatoverlays(g);
 		
 		drawtracking(g);
