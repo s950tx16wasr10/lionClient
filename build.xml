@@ -208,6 +208,7 @@
       <arg value="haven.MapViewportSelectTest" />
       <arg value="haven.SessionAnchorTest" />
       <arg value="haven.WasdDirectionTest" />
+      <arg value="haven.InventorySameItemTest" />
       <arg value="haven.geoloc.MapLayerTest" />
       <arg value="haven.geoloc.EnvironmentClassifierTest" />
       <arg value="haven.geoloc.CaveLayerGraphTest" />

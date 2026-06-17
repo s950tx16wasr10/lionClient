@@ -33,6 +33,9 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import haven.inventory.InventorySort;
+import haven.inventory.InventorySortMode;
+
 public class Inventory extends Widget implements DTarget {
 	public static final Tex invsq; // InvisibleSquare = 1x1 cell
 	public static final Coord invSqSize; // size of invsq
@@ -40,13 +43,13 @@ public class Inventory extends Widget implements DTarget {
 	private static final Comparator<Item> cmp_asc = new Comparator<Item>() {
 		@Override
 		public int compare(Item o1, Item o2) {
-			return o1.q - o2.q;
+			return InventorySort.compare(o1.q, o2.q, InventorySortMode.QUALITY_ASC);
 		}
 	};
 	private static final Comparator<Item> cmp_desc = new Comparator<Item>() {
 		@Override
 		public int compare(Item o1, Item o2) {
-			return o2.q - o1.q;
+			return InventorySort.compare(o1.q, o2.q, InventorySortMode.QUALITY_DESC);
 		}
 	};
 	protected static BufferedImage[] tbtni = new BufferedImage[] { Resource.loadimg("gfx/hud/trashu"), Resource.loadimg("gfx/hud/trashd"),
