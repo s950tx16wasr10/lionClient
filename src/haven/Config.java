@@ -164,6 +164,11 @@ public class Config {
 	// Part 2 / Feature 4: QWERTY toolbar
 	public static boolean qwertyToolbar = false;
 	public static boolean qwertyToolbarRequiresModifierWhenWASD = true;
+	// Part 2 / Feature 5: overview (nearby players) window
+	public static boolean overview = false;
+	public static boolean overviewHostileOnly = false;
+	public static boolean overviewShowUnknown = true;
+	public static int overviewSort = 0;
 
 	// script bools
 	public static boolean runFlaskRunning = false;
@@ -764,6 +769,10 @@ public class Config {
 		chatLogger = options.getProperty("chatLogger", "false").equals("true");
 		qwertyToolbar = options.getProperty("qwertyToolbar", "false").equals("true");
 		qwertyToolbarRequiresModifierWhenWASD = options.getProperty("qwertyToolbarRequiresModifierWhenWASD", "true").equals("true");
+		overview = options.getProperty("overview", "false").equals("true");
+		overviewHostileOnly = options.getProperty("overviewHostileOnly", "false").equals("true");
+		overviewShowUnknown = options.getProperty("overviewShowUnknown", "true").equals("true");
+		overviewSort = Integer.parseInt(options.getProperty("overviewSort", "0"));
 		tracking = options.getProperty("tracking", "true").equals("true");
 		crime = options.getProperty("crime", "false").equals("true");
 		gobHealth = options.getProperty("gobHealth", "false").equals("true");
@@ -887,6 +896,10 @@ public class Config {
 		options.setProperty("chatLogger", chatLogger ? "true" : "false");
 		options.setProperty("qwertyToolbar", qwertyToolbar ? "true" : "false");
 		options.setProperty("qwertyToolbarRequiresModifierWhenWASD", qwertyToolbarRequiresModifierWhenWASD ? "true" : "false");
+		options.setProperty("overview", overview ? "true" : "false");
+		options.setProperty("overviewHostileOnly", overviewHostileOnly ? "true" : "false");
+		options.setProperty("overviewShowUnknown", overviewShowUnknown ? "true" : "false");
+		options.setProperty("overviewSort", Integer.toString(overviewSort));
 		options.setProperty("tracking", tracking ? "true" : "false");
 		options.setProperty("crime", crime ? "true" : "false");
 		options.setProperty("gobHealth", gobHealth ? "true" : "false");

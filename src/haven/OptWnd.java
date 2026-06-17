@@ -732,6 +732,28 @@ public class OptWnd extends Window {
 				}
 			}).a = Config.qwertyToolbar;
 
+			new Label(new Coord(10, y += 40), tab, "Awareness");
+			(new CheckBox(new Coord(10, y += 25), tab, "Show overview (nearby players)") {
+				public void changed(boolean val) {
+					Config.overview = val;
+					if ((ui != null) && (ui.mnu != null) && (ui.mnu.overview != null))
+						ui.mnu.overview.visible = val;
+					Config.saveOptions();
+				}
+			}).a = Config.overview;
+			(new CheckBox(new Coord(20, y += 25), tab, "Hostile only") {
+				public void changed(boolean val) {
+					Config.overviewHostileOnly = val;
+					Config.saveOptions();
+				}
+			}).a = Config.overviewHostileOnly;
+			(new CheckBox(new Coord(20, y += 25), tab, "Show unknown players") {
+				public void changed(boolean val) {
+					Config.overviewShowUnknown = val;
+					Config.saveOptions();
+				}
+			}).a = Config.overviewShowUnknown;
+
 			new Label(new Coord(10, y += 40), tab, "Chat");
 			(new CheckBox(new Coord(10, y += 25), tab, "Log chat to files") {
 				public void changed(boolean val) {
