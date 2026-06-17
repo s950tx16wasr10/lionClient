@@ -307,7 +307,9 @@ public class MenuGrid extends Widget {
 
 					for (int i = 0; i < ad.length; i++) { // new
 						if (ad[i].contains("atk")) {
-							if (doubleTapAttack(ad))
+							if (!Config.singleAttack && doubleTapAttack(ad))
+								return;
+							if (Config.singleAttack && singleTapAttack(ad))
 								return;
 						}
 					}
@@ -457,6 +459,19 @@ public class MenuGrid extends Widget {
 
 		soakAttack = false;
 		doubleTapTime = System.currentTimeMillis();
+		return false;
+	}
+
+	boolean singleTapAttack(String[] ad) { // single-press attack (Apoc-style)
+		Config.runFlaskSuppression = true;
+		if (ui.modflags() != 1) {
+			wdgmsg("act", (Object[]) ad);
+			for (Widget w = ui.root.child; w != null; w = w.next) {
+				if (w instanceof Fightview)
+					((Fightview) w).attackCurrent();
+			}
+			return true;
+		}
 		return false;
 	}
 

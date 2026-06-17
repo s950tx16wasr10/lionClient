@@ -863,6 +863,9 @@ public class OptWnd extends Window {
 			(new CheckBox(new Coord(280, 440), tab, "Drink flask on target swap") {
 				public void changed(boolean val) { Config.targetSwapDrink = val; Config.saveOptions(); }
 			}).a = Config.targetSwapDrink;
+			(new CheckBox(new Coord(280, 465), tab, "Single-tap attack (else double-tap)") {
+				public void changed(boolean val) { Config.singleAttack = val; Config.saveOptions(); }
+			}).a = Config.singleAttack;
 		}
 
 		frame = new Frame(new Coord(-10, 20), new Coord(550, 430), this);
