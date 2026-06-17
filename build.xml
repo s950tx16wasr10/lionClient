@@ -213,6 +213,7 @@
       <arg value="haven.QwertyToolbarTest" />
       <arg value="haven.overview.OverviewModelTest" />
       <arg value="haven.TileMathTest" />
+      <arg value="haven.alerts.AlertsTest" />
       <arg value="haven.geoloc.MapLayerTest" />
       <arg value="haven.geoloc.EnvironmentClassifierTest" />
       <arg value="haven.geoloc.CaveLayerGraphTest" />

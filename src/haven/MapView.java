@@ -1091,6 +1091,8 @@ public class MapView extends Widget implements DTarget, Console.Directory {
 				if (gob.sc == null) {
 					continue;
 				}
+				if (ui.sessionCtx != null)
+					ui.sessionCtx.alerts().scan(gob);
 
 				if (Config.showBeast && gob.isBeast()) {
 					HLInfo inf = Config.hlcfg.get(gob.beastname);

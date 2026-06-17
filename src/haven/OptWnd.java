@@ -784,6 +784,38 @@ public class OptWnd extends Window {
 					Config.saveOptions();
 				}
 			}).a = Config.debugHoverOverlay;
+
+			new Label(new Coord(280, 155), tab, "Beast / forage alerts");
+			(new CheckBox(new Coord(280, 180), tab, "Troll") {
+				public void changed(boolean val) { Config.alertTroll = val; Config.saveOptions(); }
+			}).a = Config.alertTroll;
+			(new CheckBox(new Coord(280, 205), tab, "Bear") {
+				public void changed(boolean val) { Config.alertBear = val; Config.saveOptions(); }
+			}).a = Config.alertBear;
+			(new CheckBox(new Coord(280, 230), tab, "Ram") {
+				public void changed(boolean val) { Config.alertRam = val; Config.saveOptions(); }
+			}).a = Config.alertRam;
+			(new CheckBox(new Coord(390, 180), tab, "Bluebell") {
+				public void changed(boolean val) { Config.alertBluebell = val; Config.saveOptions(); }
+			}).a = Config.alertBluebell;
+			(new CheckBox(new Coord(390, 205), tab, "Flotsam") {
+				public void changed(boolean val) { Config.alertFlotsam = val; Config.saveOptions(); }
+			}).a = Config.alertFlotsam;
+			(new CheckBox(new Coord(390, 230), tab, "Pearl") {
+				public void changed(boolean val) { Config.alertPearl = val; Config.saveOptions(); }
+			}).a = Config.alertPearl;
+			new Button(new Coord(280, 258), 60, tab, "Test") {
+				public void click() {
+					if ((ui != null) && (ui.sessionCtx != null))
+						ui.sessionCtx.alerts().test();
+				}
+			};
+			new Button(new Coord(350, 258), 100, tab, "Clear seen") {
+				public void click() {
+					if ((ui != null) && (ui.sessionCtx != null))
+						ui.sessionCtx.alerts().clearSeen();
+				}
+			};
 		}
 
 		frame = new Frame(new Coord(-10, 20), new Coord(550, 430), this);

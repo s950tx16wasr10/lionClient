@@ -3,6 +3,7 @@ package haven;
 import java.util.concurrent.atomic.AtomicLong;
 
 import haven.input.WASDMovementController;
+import haven.alerts.AlertManager;
 
 /**
  * Per-session context: the home for everything that belongs to one game session
@@ -19,6 +20,7 @@ public final class ClientSessionContext {
 	private GeolocManager geoloc;
 	private AutoPoiObserver autoPoi;
 	private WASDMovementController wasd;
+	private AlertManager alerts;
 
 	ClientSessionContext(SessionData data) {
 		this.id = nextId.getAndIncrement();
@@ -68,6 +70,13 @@ public final class ClientSessionContext {
 		if (wasd == null)
 			wasd = new WASDMovementController();
 		return wasd;
+	}
+
+	/** Per-session beast/forage alert manager (lazily created). */
+	public synchronized AlertManager alerts() {
+		if (alerts == null)
+			alerts = new AlertManager();
+		return alerts;
 	}
 
 	/** Drop transient per-session input (held movement keys) on session switch / focus loss. */

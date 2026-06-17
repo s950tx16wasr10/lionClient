@@ -174,6 +174,13 @@ public class Config {
 	public static boolean debugHoverOverlay = false;
 	// Part 2 / Feature: assign-to-tile precision mode
 	public static boolean assignToTile = false;
+	// Part 2 / Feature: beast/forage alerts (AlertManager)
+	public static boolean alertTroll = false;
+	public static boolean alertBear = false;
+	public static boolean alertRam = false;
+	public static boolean alertBluebell = false;
+	public static boolean alertFlotsam = false;
+	public static boolean alertPearl = false;
 
 	// script bools
 	public static boolean runFlaskRunning = false;
@@ -781,6 +788,12 @@ public class Config {
 		partyOffscreenArrows = options.getProperty("partyOffscreenArrows", "true").equals("true");
 		debugHoverOverlay = options.getProperty("debugHoverOverlay", "false").equals("true");
 		assignToTile = options.getProperty("assignToTile", "false").equals("true");
+		alertTroll = options.getProperty("alertTroll", "false").equals("true");
+		alertBear = options.getProperty("alertBear", "false").equals("true");
+		alertRam = options.getProperty("alertRam", "false").equals("true");
+		alertBluebell = options.getProperty("alertBluebell", "false").equals("true");
+		alertFlotsam = options.getProperty("alertFlotsam", "false").equals("true");
+		alertPearl = options.getProperty("alertPearl", "false").equals("true");
 		tracking = options.getProperty("tracking", "true").equals("true");
 		crime = options.getProperty("crime", "false").equals("true");
 		gobHealth = options.getProperty("gobHealth", "false").equals("true");
@@ -911,6 +924,12 @@ public class Config {
 		options.setProperty("partyOffscreenArrows", partyOffscreenArrows ? "true" : "false");
 		options.setProperty("debugHoverOverlay", debugHoverOverlay ? "true" : "false");
 		options.setProperty("assignToTile", assignToTile ? "true" : "false");
+		options.setProperty("alertTroll", alertTroll ? "true" : "false");
+		options.setProperty("alertBear", alertBear ? "true" : "false");
+		options.setProperty("alertRam", alertRam ? "true" : "false");
+		options.setProperty("alertBluebell", alertBluebell ? "true" : "false");
+		options.setProperty("alertFlotsam", alertFlotsam ? "true" : "false");
+		options.setProperty("alertPearl", alertPearl ? "true" : "false");
 		options.setProperty("tracking", tracking ? "true" : "false");
 		options.setProperty("crime", crime ? "true" : "false");
 		options.setProperty("gobHealth", gobHealth ? "true" : "false");
