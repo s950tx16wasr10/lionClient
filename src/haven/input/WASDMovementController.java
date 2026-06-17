@@ -14,9 +14,9 @@ import haven.MapView;
  * {@link Config#wasdPulseMs}. Releasing the keys stops the pulses and the server walk ends
  * on its own. Diagonals are normalized so they are not faster than cardinals.
  *
- * <p>Movement is in map-cardinal directions (W = -y / north, S = +y, A = -x / west,
- * D = +x), matching the legacy reference clients. It does not yet rotate with the camera;
- * that is a possible later refinement.
+ * <p>Two modes (Config.wasdCameraRelative): map-cardinal (W = map-north) or
+ * camera/screen-relative (W = up on screen), the latter computed by running the cardinal
+ * offset through the fixed isometric screen-to-map transform.
  */
 public final class WASDMovementController {
 	private volatile boolean up, down, left, right;
@@ -69,6 +69,8 @@ public final class WASDMovementController {
 		Coord off = offset(up, down, left, right, Config.wasdStep);
 		if (off == null)
 			return;
+		if (Config.wasdCameraRelative)
+			off = MapView.s2m(off); // reinterpret the cardinal as a screen direction (W = screen-up)
 		long now = System.currentTimeMillis();
 		if (now - lastPulse < Config.wasdPulseMs)
 			return;

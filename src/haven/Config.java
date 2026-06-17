@@ -159,6 +159,7 @@ public class Config {
 	public static boolean wasdMovement = false;
 	public static int wasdStep = 88;
 	public static int wasdPulseMs = 90;
+	public static boolean wasdCameraRelative = false;
 	// Part 2 / Feature 3: chat logging
 	public static boolean chatLogger = false;
 	// Part 2 / Feature 4: QWERTY toolbar
@@ -786,6 +787,7 @@ public class Config {
 		wasdMovement = options.getProperty("wasdMovement", "false").equals("true");
 		wasdStep = Integer.parseInt(options.getProperty("wasdStep", "88"));
 		wasdPulseMs = Integer.parseInt(options.getProperty("wasdPulseMs", "90"));
+		wasdCameraRelative = options.getProperty("wasdCameraRelative", "false").equals("true");
 		chatLogger = options.getProperty("chatLogger", "false").equals("true");
 		qwertyToolbar = options.getProperty("qwertyToolbar", "false").equals("true");
 		qwertyToolbarRequiresModifierWhenWASD = options.getProperty("qwertyToolbarRequiresModifierWhenWASD", "true").equals("true");
@@ -928,6 +930,7 @@ public class Config {
 		options.setProperty("wasdMovement", wasdMovement ? "true" : "false");
 		options.setProperty("wasdStep", Integer.toString(wasdStep));
 		options.setProperty("wasdPulseMs", Integer.toString(wasdPulseMs));
+		options.setProperty("wasdCameraRelative", wasdCameraRelative ? "true" : "false");
 		options.setProperty("chatLogger", chatLogger ? "true" : "false");
 		options.setProperty("qwertyToolbar", qwertyToolbar ? "true" : "false");
 		options.setProperty("qwertyToolbarRequiresModifierWhenWASD", qwertyToolbarRequiresModifierWhenWASD ? "true" : "false");

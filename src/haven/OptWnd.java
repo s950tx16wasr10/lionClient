@@ -722,6 +722,9 @@ public class OptWnd extends Window {
 					Config.saveOptions();
 				}
 			}).a = Config.wasdMovement;
+			(new CheckBox(new Coord(20, y += 25), tab, "WASD: camera-relative (else map-north)") {
+				public void changed(boolean val) { Config.wasdCameraRelative = val; Config.saveOptions(); }
+			}).a = Config.wasdCameraRelative;
 
 			(new CheckBox(new Coord(10, y += 25), tab, "Show QWERTY toolbar") {
 				public void changed(boolean val) {
