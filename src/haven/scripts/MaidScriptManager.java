@@ -38,7 +38,7 @@ public final class MaidScriptManager {
 		return list;
 	}
 
-	private static String read(File f) {
+	public static String read(File f) {
 		try {
 			return new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
 		} catch (Throwable t) {

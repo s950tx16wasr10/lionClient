@@ -31,7 +31,8 @@ public class MaidScriptWnd extends Window {
 	}
 
 	public void cdraw(GOut g) {
-		boolean running = (ui != null) && (ui.maid != null) && ui.maid.isRunning();
+		boolean running = (((ui != null) && (ui.maid != null) && ui.maid.isRunning())
+				|| haven.scripts.JSThread.anyRunning());
 		int maxRows = Math.max(1, (asz.y / ROWH) - 1);
 		int n = Math.min(scripts.size(), maxRows);
 		for (int i = 0; i < n; i++) {
@@ -52,6 +53,7 @@ public class MaidScriptWnd extends Window {
 			if (button == 3) {
 				if ((ui != null) && (ui.maid != null))
 					ui.maid.stopTask();
+				haven.scripts.JSThread.stopAll();
 				refresh();
 				return (true);
 			}
@@ -68,8 +70,9 @@ public class MaidScriptWnd extends Window {
 
 	private void run(ScriptInfo s) {
 		if (s.type == ScriptInfo.Type.JBOT) {
-			if ((ui != null) && (ui.slen != null))
-				ui.slen.error("Union (.jbot) scripts need the JS runtime (not yet bundled).");
+			String src = MaidScriptManager.read(s.file);
+			if (src != null)
+				new haven.scripts.JSThread(s.baseName(), src).start();
 			return;
 		}
 		if ((ui != null) && (ui.maid != null))
