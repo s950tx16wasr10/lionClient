@@ -361,16 +361,38 @@ public class MiniMap extends Widget {
 	 * {@link #draw}). Returns a cached Tex shared with the minimap — callers must NOT dispose it.
 	 */
 	public Tex getViewerGridTex(Coord cg) {
+		return (getViewerGridTex(cg, true));
+	}
+
+	// Viewer tile-resolution probe counters (gated; snapshot+reset via viewerTexStatsReset()).
+	private static int vgDetail, vgSimple, vgNull, vgStream;
+
+	/**
+	 * Best tile for the viewer at a grid coord. When {@code detail} is true this prefers the detailed
+	 * server-rendered terrain (and triggers its async load), falling back to the simple tile-colour
+	 * image while it streams. When {@code detail} is false it NEVER requests the detailed tile — it
+	 * returns only the instantly-available simple/cached image — so a zoomed-out viewer showing
+	 * hundreds of tiny grids does not fire a storm of detailed PNG fetches that buffer in as black.
+	 */
+	public Tex getViewerGridTex(Coord cg, boolean detail) {
 		Grid grid;
 		synchronized (ui.sess.glob.map.grids) {
 			grid = ui.sess.glob.map.grids.get(cg);
 		}
 		String mnm = (grid == null) ? coordHashes.get(cg) : grid.mnm;
-		if (mnm == null)
+		boolean probe = haven.geoloc.MapProbeLog.enabled();
+		if (mnm == null) {
+			if (probe) vgNull++;
 			return null;
-		Tex det = getgrid(mnm); // detailed terrain; triggers async load and returns null until it arrives
-		if (det != null)
-			return det;
+		}
+		if (detail) {
+			Tex det = getgrid(mnm); // detailed terrain; async load, null until it arrives
+			if (det != null) {
+				if (probe) vgDetail++;
+				return det;
+			}
+			if (probe) vgStream++; // detailed known but still streaming -> fall back to simple
+		}
 		Tex simple = getsimple(mnm);
 		if (simple == null && grid != null) {
 			Tex gt = grid.getTex();
@@ -380,7 +402,20 @@ public class MiniMap extends Widget {
 				simple = gt;
 			}
 		}
+		if (probe) { if (simple != null) vgSimple++; else vgNull++; }
 		return simple;
+	}
+
+	/** Simple/cached tile only (never requests the detailed PNG). For zoomed-out viewer draws. */
+	public Tex getSimpleGridTex(Coord cg) {
+		return (getViewerGridTex(cg, false));
+	}
+
+	/** Snapshot the viewer tile-resolution probe counters as a string and zero them. */
+	public static synchronized String viewerTexStatsReset() {
+		String s = "detail=" + vgDetail + " simple=" + vgSimple + " streaming=" + vgStream + " null=" + vgNull;
+		vgDetail = vgSimple = vgStream = vgNull = 0;
+		return (s);
 	}
 
 	/** Detailed (server-rendered) terrain tile for a grid map-name hash, or null while it loads. */

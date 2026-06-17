@@ -1,5 +1,6 @@
 package haven;
 
+import haven.geoloc.MapProbeLog;
 import haven.geoloc.MapTileImage;
 import haven.geoloc.MasterMap;
 import haven.geoloc.MasterMapStore;
@@ -91,22 +92,51 @@ public final class TileProvider {
 	}
 
 	public void forEachStored(TileSink sink) {
+		forEachStored(true, sink);
+	}
+
+	// Stored tile-resolution probe counters (gated; snapshot+reset via storedTexStatsReset()).
+	private static int sDetail, sFlat;
+
+	/**
+	 * Iterate the loaded stored tiles. When {@code detail} is false the flat DB tile is always used
+	 * (no detailed-PNG lookup) — for a zoomed-out viewer where the detail is invisible anyway and the
+	 * detailed fetch would only buffer in as black.
+	 */
+	public void forEachStored(boolean detail, TileSink sink) {
 		for (Map.Entry<Long, Tex> e : tileTex.entrySet()) {
 			long k = e.getKey();
-			sink.tile(keyX(k), keyY(k), bestTileTex(k, e.getValue()));
+			sink.tile(keyX(k), keyY(k), bestTileTex(k, e.getValue(), detail));
 		}
 	}
 
 	/** Detailed server-rendered terrain for a stored tile if it has loaded, else the flat DB tile. */
 	public Tex bestTileTex(long key, Tex flat) {
-		Tex det = MiniMap.detailedTexByMnm(tileMnms.get(key));
-		return ((det != null) ? det : flat);
+		return (bestTileTex(key, flat, true));
 	}
 
-	/** Live detailed terrain for a session grid coord (detailed first, simple while streaming). */
+	public Tex bestTileTex(long key, Tex flat, boolean detail) {
+		Tex det = detail ? MiniMap.detailedTexByMnm(tileMnms.get(key)) : null;
+		boolean used = (det != null);
+		if (MapProbeLog.enabled()) { if (used) sDetail++; else sFlat++; }
+		return (used ? det : flat);
+	}
+
+	/** Snapshot the stored tile-resolution probe counters as a string and zero them. */
+	public static synchronized String storedTexStatsReset() {
+		String s = "detail=" + sDetail + " flat=" + sFlat;
+		sDetail = sFlat = 0;
+		return (s);
+	}
+
+	/** Live terrain for a session grid coord. {@code detail}=false never requests the detailed PNG. */
 	public static Tex liveGridTex(MiniMap mini, Coord cg) {
+		return (liveGridTex(mini, cg, true));
+	}
+
+	public static Tex liveGridTex(MiniMap mini, Coord cg, boolean detail) {
 		try {
-			return ((mini == null) ? null : mini.getViewerGridTex(cg));
+			return ((mini == null) ? null : mini.getViewerGridTex(cg, detail));
 		} catch (Throwable t) {
 			return (null);
 		}
