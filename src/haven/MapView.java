@@ -707,7 +707,7 @@ public class MapView extends Widget implements DTarget, Console.Directory {
 					glob.oc.checkqueue();
 				} else {
 					glob.oc.clearqueue();
-					wdgmsg("click", c0, mc, button, modflag); // new
+					wdgmsg("click", c0, Config.assignToTile ? haven.input.TileMath.snap(mc, tilesz.x) : mc, button, modflag); // new
 				}
 			} else {
 				if (modflag == 4) { // new
@@ -1745,6 +1745,8 @@ public class MapView extends Widget implements DTarget, Console.Directory {
 			g.atext(mc.toString(), new Coord(10, 560), 0, 1);
 		if (Config.debugHoverOverlay)
 			drawDebugHover(g);
+		if (Config.assignToTile)
+			g.atext("Tile mode", new Coord(10, 540), 0, 1);
 		// } catch(Loading l) {
 		// String text = "Loading...";
 		// g.chcolor(Color.BLACK);

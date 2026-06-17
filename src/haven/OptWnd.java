@@ -732,6 +732,13 @@ public class OptWnd extends Window {
 				}
 			}).a = Config.qwertyToolbar;
 
+			(new CheckBox(new Coord(10, y += 25), tab, "Assign-to-tile (snap clicks to tile centre)") {
+				public void changed(boolean val) {
+					Config.assignToTile = val;
+					Config.saveOptions();
+				}
+			}).a = Config.assignToTile;
+
 			new Label(new Coord(10, y += 40), tab, "Awareness");
 			(new CheckBox(new Coord(10, y += 25), tab, "Show overview (nearby players)") {
 				public void changed(boolean val) {
