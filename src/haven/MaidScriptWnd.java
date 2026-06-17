@@ -32,7 +32,7 @@ public class MaidScriptWnd extends Window {
 
 	public void cdraw(GOut g) {
 		boolean running = (((ui != null) && (ui.maid != null) && ui.maid.isRunning())
-				|| haven.scripts.JSThread.anyRunning());
+				|| haven.scripts.JSThread.anyRunningForUi(ui));
 		int maxRows = Math.max(1, (asz.y / ROWH) - 1);
 		int n = Math.min(scripts.size(), maxRows);
 		for (int i = 0; i < n; i++) {
@@ -53,7 +53,7 @@ public class MaidScriptWnd extends Window {
 			if (button == 3) {
 				if ((ui != null) && (ui.maid != null))
 					ui.maid.stopTask();
-				haven.scripts.JSThread.stopAll();
+				haven.scripts.JSThread.stopForUi(ui);
 				refresh();
 				return (true);
 			}
@@ -72,7 +72,7 @@ public class MaidScriptWnd extends Window {
 		if (s.type == ScriptInfo.Type.JBOT) {
 			String src = MaidScriptManager.read(s.file);
 			if (src != null)
-				new haven.scripts.JSThread(s.baseName(), src).start();
+				new haven.scripts.JSThread(s.baseName(), src, ui).start();
 			return;
 		}
 		if ((ui != null) && (ui.maid != null))

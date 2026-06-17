@@ -7,22 +7,31 @@ import org.mozilla.javascript.Context;
 import org.mozilla.javascript.ContextFactory;
 import org.mozilla.javascript.ScriptableObject;
 
+import haven.UI;
+
 /**
  * Runs a union (.jbot) JavaScript via Mozilla Rhino — a modernized port of union's
  * JSThread. The context is interruptible (instruction-observed stop, no Thread.stop), runs
  * in interpreter mode, exposes the {@link JSHaven} adapter as global functions, and
  * evaluates the script source.
+ *
+ * <p><b>Session isolation:</b> each thread is bound to the {@link UI} (session) it was
+ * started in. {@link JSHaven} resolves the session from the <i>running thread</i>, not the
+ * globally-active UI, so a script always acts on its own session even after the user
+ * switches the active session or opens another client. Stop/running queries are per-session.
  */
 public class JSThread extends Thread {
-	public static final List<JSThread> running = new CopyOnWriteArrayList<JSThread>();
+	private static final List<JSThread> running = new CopyOnWriteArrayList<JSThread>();
+	public final UI ui;
 	private final String scriptName;
 	private final String source;
 	volatile boolean stop = false;
 
-	public JSThread(String scriptName, String source) {
+	public JSThread(String scriptName, String source, UI ui) {
 		super("jsbot-" + scriptName);
 		this.scriptName = scriptName;
 		this.source = source;
+		this.ui = ui;
 		setDaemon(true);
 	}
 
@@ -31,13 +40,19 @@ public class JSThread extends Thread {
 		interrupt();
 	}
 
-	public static void stopAll() {
+	/** Stop only scripts started in the given session. */
+	public static void stopForUi(UI ui) {
 		for (JSThread t : running)
-			t.requestStop();
+			if (t.ui == ui)
+				t.requestStop();
 	}
 
-	public static boolean anyRunning() {
-		return !running.isEmpty();
+	/** Whether any script is running in the given session. */
+	public static boolean anyRunningForUi(UI ui) {
+		for (JSThread t : running)
+			if (t.ui == ui)
+				return (true);
+		return (false);
 	}
 
 	public void run() {
@@ -52,7 +67,7 @@ public class JSThread extends Thread {
 		} catch (StopException e) {
 			// stopped on request
 		} catch (Throwable t) {
-			JSHaven.report("Script '" + scriptName + "' error: " + t);
+			JSHaven.report(ui, "Script '" + scriptName + "' error: " + t);
 		} finally {
 			Context.exit();
 			running.remove(this);

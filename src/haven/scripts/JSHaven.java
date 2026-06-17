@@ -7,7 +7,12 @@ import haven.UI;
 /**
  * Modernized union {@code JSHaven} adapter: the game API exposed to .jbot scripts, mapped
  * onto LionClient. Methods are bound as global JS functions (matching union's unqualified
- * calling convention) and reach the active session via {@link UI#instance}.
+ * calling convention).
+ *
+ * <p><b>Session isolation:</b> the API resolves the target session from the running
+ * {@link JSThread} (the thread the script executes on), <i>not</i> {@link UI#instance}, so a
+ * script acts only on the session that started it — it never bleeds into another open
+ * session when the active session changes.
  *
  * <p>This is a STARTER subset of union's ~50-method surface (print/console, sleep, action,
  * chat, character, stop). The remaining methods are ported iteratively as scripts need
@@ -25,19 +30,24 @@ public final class JSHaven {
 		scope.defineFunctionProperties(GLOBALS, JSHaven.class, ScriptableObject.DONTENUM);
 	}
 
+	/** The session that owns the running script (bound to the JSThread), not the active UI. */
 	private static UI ui() {
-		return UI.instance;
+		Thread t = Thread.currentThread();
+		return (t instanceof JSThread) ? ((JSThread) t).ui : UI.instance;
 	}
 
-	static void report(String msg) {
-		UI u = ui();
+	static void report(UI u, String msg) {
 		if ((u != null) && (u.cons != null))
 			u.cons.out.println(msg);
 		else
 			System.out.println(msg);
 	}
 
-	// --- API exposed to scripts (union-compatible names) ---
+	private static void report(String msg) {
+		report(ui(), msg);
+	}
+
+	// --- API exposed to scripts (union-compatible names), all bound to the script's session ---
 
 	public static void jPrint(String str) {
 		report(str);
@@ -85,6 +95,6 @@ public final class JSHaven {
 	}
 
 	public static void jStop() {
-		JSThread.stopAll();
+		JSThread.stopForUi(ui());
 	}
 }
