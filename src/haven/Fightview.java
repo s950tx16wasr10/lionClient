@@ -249,6 +249,10 @@ public class Fightview extends Widget {
 			Relation rel = getrel((Integer) args[0]);
 			rel.remove();
 			lsrel.remove(rel);
+			if (lsrel.isEmpty()) {
+				current = null;
+				clearTarget();
+			}
 			return;
 		} else if (msg == "upd") {
 			Relation rel = getrel((Integer) args[0]);
@@ -271,6 +275,7 @@ public class Fightview extends Widget {
 				makeCurrent(rel); // new
 			} catch (Notfound e) {
 				current = null;
+				clearTarget();
 			}
 			/*
 			 * try { Relation rel = getrel((Integer)args[0]); lsrel.remove(rel);
@@ -310,6 +315,17 @@ public class Fightview extends Widget {
 		curgive.state = rel.give.state;
 		curava.avagob = rel.gobid;
 		curava.color = rel.color();
+		setTarget();
+	}
+
+	void setTarget() {
+		if (Config.targetingBroadcast && (current != null) && (ui.chat != null) && (ui.chat.getawnd() != null))
+			ui.chat.getawnd().wdgmsg("msg", String.format("@$[%d,%d,%d]", 1, ui.mainview.playergob, current.gobid));
+	}
+
+	void clearTarget() {
+		if (Config.targetingBroadcast && (ui.chat != null) && (ui.chat.getawnd() != null))
+			ui.chat.getawnd().wdgmsg("msg", String.format("@$[%d,%d,%d]", 1, ui.mainview.playergob, -1));
 	}
 
 	public void currentUp() { // new
@@ -330,6 +346,7 @@ public class Fightview extends Widget {
 			curava.color = relSecond.color();
 			if (Config.targetSwapDrink)
 				Config.runFlask = true;
+			setTarget();
 		}
 	}
 
@@ -350,6 +367,7 @@ public class Fightview extends Widget {
 			curava.color = relLast.color();
 			if (Config.targetSwapDrink)
 				Config.runFlask = true;
+			setTarget();
 		}
 	}
 

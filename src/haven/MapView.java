@@ -1129,6 +1129,25 @@ public class MapView extends Widget implements DTarget, Console.Directory {
 		g.chcolor();
 	}
 
+	private void drawPartyTargeting(GOut g) {
+		if (!Config.targetingBroadcast || (ui.sessionCtx == null))
+			return;
+		try {
+			java.util.Map<Integer, Integer> targets = ui.sessionCtx.partyTargets;
+			g.chcolor(0, 0, 0, 255);
+			synchronized (targets) {
+				for (java.util.Map.Entry<Integer, Integer> e : targets.entrySet()) {
+					Gob host = glob.oc.getgob(e.getKey());
+					Gob target = glob.oc.getgob(e.getValue());
+					if ((host != null) && (target != null) && (host.sc != null) && (target.sc != null))
+						g.line(host.sc, target.sc, 1);
+				}
+			}
+			g.chcolor();
+		} catch (Throwable t) {
+		}
+	}
+
 	private void drawobjradius(GOut g) {
 		synchronized (glob.oc) {
 			for (Gob gob : glob.oc) {
@@ -1427,6 +1446,8 @@ public class MapView extends Widget implements DTarget, Console.Directory {
 			drawcombathighlight(g);
 		if (Config.combatHalo || Config.combatInfo || Config.combatSword)
 			drawcombatoverlays(g);
+		if (Config.targetingBroadcast)
+			drawPartyTargeting(g);
 		
 		drawtracking(g);
 

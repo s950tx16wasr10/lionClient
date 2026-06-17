@@ -866,6 +866,12 @@ public class OptWnd extends Window {
 			(new CheckBox(new Coord(280, 465), tab, "Single-tap attack (else double-tap)") {
 				public void changed(boolean val) { Config.singleAttack = val; Config.saveOptions(); }
 			}).a = Config.singleAttack;
+			(new CheckBox(new Coord(280, 490), tab, "Targeting broadcast (party lines)") {
+				public void changed(boolean val) { Config.targetingBroadcast = val; Config.saveOptions(); }
+			}).a = Config.targetingBroadcast;
+			(new CheckBox(new Coord(280, 515), tab, "Tracking broadcast") {
+				public void changed(boolean val) { Config.trackingBroadcast = val; Config.saveOptions(); }
+			}).a = Config.trackingBroadcast;
 		}
 
 		frame = new Frame(new Coord(-10, 20), new Coord(550, 430), this);

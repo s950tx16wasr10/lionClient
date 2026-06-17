@@ -21,6 +21,9 @@ public final class ClientSessionContext {
 	private AutoPoiObserver autoPoi;
 	private WASDMovementController wasd;
 	private AlertManager alerts;
+	/** host gob id -&gt; target gob id, populated from party targeting broadcasts. */
+	public final java.util.Map<Integer, Integer> partyTargets = java.util.Collections
+			.synchronizedMap(new java.util.HashMap<Integer, Integer>());
 
 	ClientSessionContext(SessionData data) {
 		this.id = nextId.getAndIncrement();

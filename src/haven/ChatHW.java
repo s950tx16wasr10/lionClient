@@ -40,7 +40,7 @@ public class ChatHW extends HWindow {
 	Textlog out;
 	private ChatLogger chatlog;
 	static final Collection<Integer> todarken = new ArrayList<Integer>();
-	static final Pattern hlpatt = Pattern.compile("@\\$\\[(-?\\d+)\\]");
+	static final Pattern hlpatt = Pattern.compile("@\\$\\[([^\\]]+)\\]");
 
 	static {
 		Widget.addtype("slenchat", new WidgetFactory() {
@@ -106,15 +106,19 @@ public class ChatHW extends HWindow {
 			if (Config.chatLogger)
 				logline(str);
 			int id = 0;
+			String[] s2 = null;
 			try {
 				Matcher m = hlpatt.matcher(str);
 				if (m.find()) {
-					id = Integer.parseInt(m.group(1));
+					s2 = m.group(1).split(",");
+					id = Integer.parseInt(s2[0]);
 				}
 			} catch (Exception e) {
 			}
 			Gob gob;
 			if (id != 0) {
+				partyTargeting(s2);
+				catchBroadcast(s2);
 				if ((gob = ui.sess.glob.oc.getgob(id)) != null) {
 					gob.highlight = new Gob.HlFx(System.currentTimeMillis());
 				}
@@ -143,6 +147,39 @@ public class ChatHW extends HWindow {
 			chatlog.append(text);
 		} catch (Throwable t) {
 			// logging must never break chat
+		}
+	}
+
+	private void partyTargeting(String[] s2) {
+		if ((s2 == null) || !Config.targetingBroadcast || (s2.length != 3))
+			return;
+		try {
+			int host = Integer.parseInt(s2[1]);
+			int target = Integer.parseInt(s2[2]);
+			if ((ui != null) && (ui.sessionCtx != null)) {
+				if (target == -1)
+					ui.sessionCtx.partyTargets.remove(host);
+				else
+					ui.sessionCtx.partyTargets.put(host, target);
+			}
+		} catch (Exception e) {
+		}
+	}
+
+	private void catchBroadcast(String[] s2) {
+		if ((s2 == null) || !Config.trackingBroadcast || (s2.length != 6))
+			return;
+		try {
+			Gob gob = ui.sess.glob.oc.getgob(Integer.parseInt(s2[4]));
+			if (gob == null)
+				return;
+			int bid = Integer.parseInt(s2[5]);
+			for (TrackingWnd w : TrackingWnd.instances)
+				if (w.broadcastID == bid)
+					return;
+			new TrackingWnd(gob, bid, Integer.parseInt(s2[0]), Integer.parseInt(s2[1]), Integer.parseInt(s2[2]),
+					Integer.parseInt(s2[3]));
+		} catch (Exception e) {
 		}
 	}
 
