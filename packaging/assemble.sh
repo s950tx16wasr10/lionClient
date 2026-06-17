@@ -12,7 +12,7 @@ mkdir -p "$OUT" staging
 
 # Client jars shipped in every bundle. haven-res.jar is intentionally NOT bundled
 # (the client downloads game resources at runtime; we don't redistribute them).
-COMMON_JARS="lionclient-launcher.jar maid.jar jogl-all.jar gluegen-rt.jar groovy.jar antlr.jar asm.jar asm-analysis.jar asm-commons.jar asm-tree.jar asm-util.jar sqlite-jdbc.jar slf4j-api.jar slf4j-nop.jar"
+COMMON_JARS="lionclient-launcher.jar maid.jar jogl-all.jar gluegen-rt.jar groovy.jar rhino.jar antlr.jar asm.jar asm-analysis.jar asm-commons.jar asm-tree.jar asm-util.jar sqlite-jdbc.jar slf4j-api.jar slf4j-nop.jar"
 
 bundle() {
   name="$1"; shift

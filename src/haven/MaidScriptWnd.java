@@ -13,8 +13,9 @@ import haven.scripts.ScriptInfo;
  * running task and rescan. Off by default (Config.scriptBrowser), toggled in
  * Options -&gt; Extra; lifecycle owned by MenuGrid.
  *
- * <p>.jbot scripts are listed and metadata-parsed, but executing them needs the union JS
- * runtime (Rhino + the union game API), which is not yet bundled — a documented Stage B.
+ * <p>.jbot scripts run via the bundled Rhino runtime (haven.scripts.JSThread). All
+ * references to that runtime are guarded so a missing/!loadable JS engine degrades the
+ * browser (Groovy still works) instead of ever crashing the render thread.
  */
 public class MaidScriptWnd extends Window {
 	private static final int ROWH = 18;
@@ -31,8 +32,12 @@ public class MaidScriptWnd extends Window {
 	}
 
 	public void cdraw(GOut g) {
-		boolean running = (((ui != null) && (ui.maid != null) && ui.maid.isRunning())
-				|| haven.scripts.JSThread.anyRunningForUi(ui));
+		boolean running = (ui != null) && (ui.maid != null) && ui.maid.isRunning();
+		try {
+			running = running || haven.scripts.JSThread.anyRunningForUi(ui);
+		} catch (Throwable t) {
+			// JS runtime not loadable (e.g. rhino.jar absent) — never crash the render thread
+		}
 		int maxRows = Math.max(1, (asz.y / ROWH) - 1);
 		int n = Math.min(scripts.size(), maxRows);
 		for (int i = 0; i < n; i++) {
@@ -53,7 +58,10 @@ public class MaidScriptWnd extends Window {
 			if (button == 3) {
 				if ((ui != null) && (ui.maid != null))
 					ui.maid.stopTask();
-				haven.scripts.JSThread.stopForUi(ui);
+				try {
+					haven.scripts.JSThread.stopForUi(ui);
+				} catch (Throwable t) {
+				}
 				refresh();
 				return (true);
 			}
@@ -70,9 +78,14 @@ public class MaidScriptWnd extends Window {
 
 	private void run(ScriptInfo s) {
 		if (s.type == ScriptInfo.Type.JBOT) {
-			String src = MaidScriptManager.read(s.file);
-			if (src != null)
-				new haven.scripts.JSThread(s.baseName(), src, ui).start();
+			try {
+				String src = MaidScriptManager.read(s.file);
+				if (src != null)
+					new haven.scripts.JSThread(s.baseName(), src, ui).start();
+			} catch (Throwable t) {
+				if ((ui != null) && (ui.slen != null))
+					ui.slen.error("Cannot run .jbot — JS runtime unavailable: " + t);
+			}
 			return;
 		}
 		if ((ui != null) && (ui.maid != null))
