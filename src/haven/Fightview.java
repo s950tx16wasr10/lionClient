@@ -328,6 +328,8 @@ public class Fightview extends Widget {
 			curgive.state = relSecond.give.state;
 			curava.avagob = relSecond.gobid;
 			curava.color = relSecond.color();
+			if (Config.targetSwapDrink)
+				Config.runFlask = true;
 		}
 	}
 
@@ -346,6 +348,8 @@ public class Fightview extends Widget {
 			curgive.state = relLast.give.state;
 			curava.avagob = relLast.gobid;
 			curava.color = relLast.color();
+			if (Config.targetSwapDrink)
+				Config.runFlask = true;
 		}
 	}
 

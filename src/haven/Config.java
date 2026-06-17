@@ -188,6 +188,7 @@ public class Config {
 	public static boolean combatInfo = false;
 	public static boolean combatSword = false;
 	public static boolean disableMouseActions = false;
+	public static boolean targetSwapDrink = false;
 	// AlertManager v2: unified volume, sound-memo, aggro alert
 	public static int alertVol = 100;
 	public static boolean soundMemo = false;
@@ -811,6 +812,7 @@ public class Config {
 		combatInfo = options.getProperty("combatInfo", "false").equals("true");
 		combatSword = options.getProperty("combatSword", "false").equals("true");
 		disableMouseActions = options.getProperty("disableMouseActions", "false").equals("true");
+		targetSwapDrink = options.getProperty("targetSwapDrink", "false").equals("true");
 		alertVol = Integer.parseInt(options.getProperty("alertVol", "100"));
 		soundMemo = options.getProperty("soundMemo", "false").equals("true");
 		alertAggro = options.getProperty("alertAggro", "false").equals("true");
@@ -956,6 +958,7 @@ public class Config {
 		options.setProperty("combatInfo", combatInfo ? "true" : "false");
 		options.setProperty("combatSword", combatSword ? "true" : "false");
 		options.setProperty("disableMouseActions", disableMouseActions ? "true" : "false");
+		options.setProperty("targetSwapDrink", targetSwapDrink ? "true" : "false");
 		options.setProperty("alertVol", Integer.toString(alertVol));
 		options.setProperty("soundMemo", soundMemo ? "true" : "false");
 		options.setProperty("alertAggro", alertAggro ? "true" : "false");

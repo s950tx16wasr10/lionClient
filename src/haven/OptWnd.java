@@ -860,6 +860,9 @@ public class OptWnd extends Window {
 			(new CheckBox(new Coord(280, 415), tab, "No walk on empty-click in combat") {
 				public void changed(boolean val) { Config.disableMouseActions = val; Config.saveOptions(); }
 			}).a = Config.disableMouseActions;
+			(new CheckBox(new Coord(280, 440), tab, "Drink flask on target swap") {
+				public void changed(boolean val) { Config.targetSwapDrink = val; Config.saveOptions(); }
+			}).a = Config.targetSwapDrink;
 		}
 
 		frame = new Frame(new Coord(-10, 20), new Coord(550, 430), this);
