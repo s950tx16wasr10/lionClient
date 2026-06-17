@@ -33,9 +33,12 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import ender.GoogleTranslator;
 
+import haven.chat.ChatLogger;
+
 public class ChatHW extends HWindow {
 	TextEntry in;
 	Textlog out;
+	private ChatLogger chatlog;
 	static final Collection<Integer> todarken = new ArrayList<Integer>();
 	static final Pattern hlpatt = Pattern.compile("@\\$\\[(-?\\d+)\\]");
 
@@ -116,6 +119,8 @@ public class ChatHW extends HWindow {
 			} else {
 				if ((col != null) && (todarken.contains(col.getRGB())))
 					col = col.darker();
+				if (Config.chatLogger)
+					logline(str);
 				str = GoogleTranslator.translate(str);
 				if (Config.timestamp)
 					str = Utils.timestamp() + str;
@@ -127,6 +132,26 @@ public class ChatHW extends HWindow {
 		} else {
 			super.uimsg(msg, args);
 		}
+	}
+
+	private void logline(String text) {
+		try {
+			if (chatlog == null) {
+				String chr = (ui != null && ui.sess != null) ? ui.sess.charname : null;
+				chatlog = new ChatLogger(chr, title);
+			}
+			chatlog.append(text);
+		} catch (Throwable t) {
+			// logging must never break chat
+		}
+	}
+
+	public void destroy() {
+		if (chatlog != null) {
+			chatlog.close();
+			chatlog = null;
+		}
+		super.destroy();
 	}
 
 	public void wdgmsg(Widget sender, String msg, Object... args) {

@@ -159,6 +159,8 @@ public class Config {
 	public static boolean wasdMovement = false;
 	public static int wasdStep = 88;
 	public static int wasdPulseMs = 90;
+	// Part 2 / Feature 3: chat logging
+	public static boolean chatLogger = false;
 
 	// script bools
 	public static boolean runFlaskRunning = false;
@@ -756,6 +758,7 @@ public class Config {
 		wasdMovement = options.getProperty("wasdMovement", "false").equals("true");
 		wasdStep = Integer.parseInt(options.getProperty("wasdStep", "88"));
 		wasdPulseMs = Integer.parseInt(options.getProperty("wasdPulseMs", "90"));
+		chatLogger = options.getProperty("chatLogger", "false").equals("true");
 		tracking = options.getProperty("tracking", "true").equals("true");
 		crime = options.getProperty("crime", "false").equals("true");
 		gobHealth = options.getProperty("gobHealth", "false").equals("true");
@@ -876,6 +879,7 @@ public class Config {
 		options.setProperty("wasdMovement", wasdMovement ? "true" : "false");
 		options.setProperty("wasdStep", Integer.toString(wasdStep));
 		options.setProperty("wasdPulseMs", Integer.toString(wasdPulseMs));
+		options.setProperty("chatLogger", chatLogger ? "true" : "false");
 		options.setProperty("tracking", tracking ? "true" : "false");
 		options.setProperty("crime", crime ? "true" : "false");
 		options.setProperty("gobHealth", gobHealth ? "true" : "false");
