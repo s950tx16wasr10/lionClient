@@ -192,6 +192,8 @@ public class Config {
 	public static boolean singleAttack = false;
 	public static boolean targetingBroadcast = false;
 	public static boolean trackingBroadcast = false;
+	// Part 2 / Feature 14: script browser (Groovy + union .jbot)
+	public static boolean scriptBrowser = false;
 	// AlertManager v2: unified volume, sound-memo, aggro alert
 	public static int alertVol = 100;
 	public static boolean soundMemo = false;
@@ -819,6 +821,7 @@ public class Config {
 		singleAttack = options.getProperty("singleAttack", "false").equals("true");
 		targetingBroadcast = options.getProperty("targetingBroadcast", "false").equals("true");
 		trackingBroadcast = options.getProperty("trackingBroadcast", "false").equals("true");
+		scriptBrowser = options.getProperty("scriptBrowser", "false").equals("true");
 		alertVol = Integer.parseInt(options.getProperty("alertVol", "100"));
 		soundMemo = options.getProperty("soundMemo", "false").equals("true");
 		alertAggro = options.getProperty("alertAggro", "false").equals("true");
@@ -968,6 +971,7 @@ public class Config {
 		options.setProperty("singleAttack", singleAttack ? "true" : "false");
 		options.setProperty("targetingBroadcast", targetingBroadcast ? "true" : "false");
 		options.setProperty("trackingBroadcast", trackingBroadcast ? "true" : "false");
+		options.setProperty("scriptBrowser", scriptBrowser ? "true" : "false");
 		options.setProperty("alertVol", Integer.toString(alertVol));
 		options.setProperty("soundMemo", soundMemo ? "true" : "false");
 		options.setProperty("alertAggro", alertAggro ? "true" : "false");

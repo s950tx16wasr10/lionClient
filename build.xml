@@ -214,6 +214,7 @@
       <arg value="haven.overview.OverviewModelTest" />
       <arg value="haven.TileMathTest" />
       <arg value="haven.alerts.AlertsTest" />
+      <arg value="haven.scripts.ScriptMetadataTest" />
       <arg value="haven.geoloc.MapLayerTest" />
       <arg value="haven.geoloc.EnvironmentClassifierTest" />
       <arg value="haven.geoloc.CaveLayerGraphTest" />

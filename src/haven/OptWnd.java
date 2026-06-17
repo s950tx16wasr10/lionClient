@@ -796,6 +796,16 @@ public class OptWnd extends Window {
 				}
 			};
 
+			new Label(new Coord(10, 430), tab, "Scripts");
+			(new CheckBox(new Coord(10, 455), tab, "Show script browser") {
+				public void changed(boolean val) {
+					Config.scriptBrowser = val;
+					if ((ui != null) && (ui.mnu != null) && (ui.mnu.scriptwnd != null))
+						ui.mnu.scriptwnd.visible = val;
+					Config.saveOptions();
+				}
+			}).a = Config.scriptBrowser;
+
 			new Label(new Coord(280, 25), tab, "Overlays");
 			(new CheckBox(new Coord(280, 50), tab, "Party offscreen arrows") {
 				public void changed(boolean val) {

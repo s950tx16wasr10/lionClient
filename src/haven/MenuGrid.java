@@ -54,6 +54,7 @@ public class MenuGrid extends Widget {
 	public ToolbarWnd numpadbar;
 	public ToolbarWnd qwertybar;
 	public OverviewWnd overview;
+	public MaidScriptWnd scriptwnd;
 
 	static {
 		Widget.addtype("scm", new WidgetFactory() {
@@ -124,6 +125,8 @@ public class MenuGrid extends Widget {
 		qwertybar.visible = Config.qwertyToolbar;
 		overview = new OverviewWnd(ui.root);
 		overview.visible = Config.overview;
+		scriptwnd = new MaidScriptWnd(ui.root);
+		scriptwnd.visible = Config.scriptBrowser;
 	}
 
 	private static Comparator<Resource> sorter = new Comparator<Resource>() {

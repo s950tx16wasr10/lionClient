@@ -163,6 +163,10 @@ public class Maid {
 		doTask(scripts[i]);
 	}
 
+	public boolean isRunning() {
+		return (task != null);
+	}
+
 	void stopTask() {
 		if (task != null) {
 			if (wait == null) {
