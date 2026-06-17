@@ -816,6 +816,17 @@ public class OptWnd extends Window {
 						ui.sessionCtx.alerts().clearSeen();
 				}
 			};
+
+			new Label(new Coord(280, 290), tab, "Combat");
+			(new CheckBox(new Coord(280, 315), tab, "Target cross") {
+				public void changed(boolean val) { Config.combatCross = val; Config.saveOptions(); }
+			}).a = Config.combatCross;
+			(new CheckBox(new Coord(280, 340), tab, "Target halo") {
+				public void changed(boolean val) { Config.combatHalo = val; Config.saveOptions(); }
+			}).a = Config.combatHalo;
+			(new CheckBox(new Coord(280, 365), tab, "Combat info (off/def/bal/ip)") {
+				public void changed(boolean val) { Config.combatInfo = val; Config.saveOptions(); }
+			}).a = Config.combatInfo;
 		}
 
 		frame = new Frame(new Coord(-10, 20), new Coord(550, 430), this);

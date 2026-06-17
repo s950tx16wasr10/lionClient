@@ -1085,6 +1085,33 @@ public class MapView extends Widget implements DTarget, Console.Directory {
 		}
 	}
 	
+	private void drawcombatoverlays(GOut g) {
+		UI u = MaidFrame.getCurrentSession().getUI();
+		if (u == null || u.fview == null)
+			return;
+		synchronized (glob.oc) {
+			for (Gob gob : glob.oc) {
+				if (gob.sc == null)
+					continue;
+				for (Relation rel : u.fview.lsrel) {
+					if (rel == null || rel.gobid != gob.id)
+						continue;
+					boolean cur = (u.fview.current != null) && (u.fview.current.gobid == gob.id);
+					if (Config.combatHalo && cur) {
+						g.chcolor(255, 220, 0, 160);
+						drawradius(g, gob.sc, 25);
+					}
+					if (Config.combatInfo) {
+						g.chcolor(cur ? Color.YELLOW : Color.WHITE);
+						g.atext("o" + rel.off + " d" + rel.def + " b" + rel.bal + " ip" + rel.ip, gob.sc.add(0, -42), 0.5,
+								1.0);
+					}
+				}
+			}
+		}
+		g.chcolor();
+	}
+
 	private void drawobjradius(GOut g) {
 		synchronized (glob.oc) {
 			for (Gob gob : glob.oc) {
@@ -1379,7 +1406,10 @@ public class MapView extends Widget implements DTarget, Console.Directory {
 			drawobjradius(g);
 		}
 		
-		drawcombathighlight(g);
+		if (Config.combatCross)
+			drawcombathighlight(g);
+		if (Config.combatHalo || Config.combatInfo)
+			drawcombatoverlays(g);
 		
 		drawtracking(g);
 

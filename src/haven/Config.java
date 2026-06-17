@@ -181,6 +181,10 @@ public class Config {
 	public static boolean alertBluebell = false;
 	public static boolean alertFlotsam = false;
 	public static boolean alertPearl = false;
+	// Part 2 / Feature: combat indicators (visual)
+	public static boolean combatCross = true;
+	public static boolean combatHalo = false;
+	public static boolean combatInfo = false;
 
 	// script bools
 	public static boolean runFlaskRunning = false;
@@ -794,6 +798,9 @@ public class Config {
 		alertBluebell = options.getProperty("alertBluebell", "false").equals("true");
 		alertFlotsam = options.getProperty("alertFlotsam", "false").equals("true");
 		alertPearl = options.getProperty("alertPearl", "false").equals("true");
+		combatCross = options.getProperty("combatCross", "true").equals("true");
+		combatHalo = options.getProperty("combatHalo", "false").equals("true");
+		combatInfo = options.getProperty("combatInfo", "false").equals("true");
 		tracking = options.getProperty("tracking", "true").equals("true");
 		crime = options.getProperty("crime", "false").equals("true");
 		gobHealth = options.getProperty("gobHealth", "false").equals("true");
@@ -930,6 +937,9 @@ public class Config {
 		options.setProperty("alertBluebell", alertBluebell ? "true" : "false");
 		options.setProperty("alertFlotsam", alertFlotsam ? "true" : "false");
 		options.setProperty("alertPearl", alertPearl ? "true" : "false");
+		options.setProperty("combatCross", combatCross ? "true" : "false");
+		options.setProperty("combatHalo", combatHalo ? "true" : "false");
+		options.setProperty("combatInfo", combatInfo ? "true" : "false");
 		options.setProperty("tracking", tracking ? "true" : "false");
 		options.setProperty("crime", crime ? "true" : "false");
 		options.setProperty("gobHealth", gobHealth ? "true" : "false");
