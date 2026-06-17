@@ -52,6 +52,7 @@ public class MenuGrid extends Widget {
 	public ToolbarWnd digitbar;
 	public ToolbarWnd functionbar;
 	public ToolbarWnd numpadbar;
+	public ToolbarWnd qwertybar;
 
 	static {
 		Widget.addtype("scm", new WidgetFactory() {
@@ -118,6 +119,8 @@ public class MenuGrid extends Widget {
 				loadBelt((belt - 1) % 5 + 10);
 			}
 		};
+		qwertybar = new QwertyToolbarWnd(new Coord(150, 300), ui.root, "toolbar4", beltsConfig, 14);
+		qwertybar.visible = Config.qwertyToolbar;
 	}
 
 	private static Comparator<Resource> sorter = new Comparator<Resource>() {

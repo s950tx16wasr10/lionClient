@@ -518,6 +518,18 @@ public class ToolbarWnd extends Window implements DTarget, DropTarget {
 		return false;
 	}
 
+	/** Fire belt slot {@code slot} (0-based) if this bar is visible and the slot is in range. */
+	protected boolean useSlot(int slot) {
+		if (!visible)
+			return (false);
+		if ((slot < 0) || (slot >= gsz.x * gsz.y))
+			return (false);
+		Slot h = layout[slot];
+		if (h != null)
+			h.use();
+		return (true);
+	}
+
 	public boolean globtype(char ch, KeyEvent ev) {
 		if (!checkKey(ch, ev))
 			return (super.globtype(ch, ev));

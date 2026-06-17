@@ -723,6 +723,15 @@ public class OptWnd extends Window {
 				}
 			}).a = Config.wasdMovement;
 
+			(new CheckBox(new Coord(10, y += 25), tab, "Show QWERTY toolbar") {
+				public void changed(boolean val) {
+					Config.qwertyToolbar = val;
+					if ((ui != null) && (ui.mnu != null) && (ui.mnu.qwertybar != null))
+						ui.mnu.qwertybar.visible = val;
+					Config.saveOptions();
+				}
+			}).a = Config.qwertyToolbar;
+
 			new Label(new Coord(10, y += 40), tab, "Chat");
 			(new CheckBox(new Coord(10, y += 25), tab, "Log chat to files") {
 				public void changed(boolean val) {

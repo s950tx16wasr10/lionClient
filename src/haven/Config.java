@@ -161,6 +161,9 @@ public class Config {
 	public static int wasdPulseMs = 90;
 	// Part 2 / Feature 3: chat logging
 	public static boolean chatLogger = false;
+	// Part 2 / Feature 4: QWERTY toolbar
+	public static boolean qwertyToolbar = false;
+	public static boolean qwertyToolbarRequiresModifierWhenWASD = true;
 
 	// script bools
 	public static boolean runFlaskRunning = false;
@@ -759,6 +762,8 @@ public class Config {
 		wasdStep = Integer.parseInt(options.getProperty("wasdStep", "88"));
 		wasdPulseMs = Integer.parseInt(options.getProperty("wasdPulseMs", "90"));
 		chatLogger = options.getProperty("chatLogger", "false").equals("true");
+		qwertyToolbar = options.getProperty("qwertyToolbar", "false").equals("true");
+		qwertyToolbarRequiresModifierWhenWASD = options.getProperty("qwertyToolbarRequiresModifierWhenWASD", "true").equals("true");
 		tracking = options.getProperty("tracking", "true").equals("true");
 		crime = options.getProperty("crime", "false").equals("true");
 		gobHealth = options.getProperty("gobHealth", "false").equals("true");
@@ -880,6 +885,8 @@ public class Config {
 		options.setProperty("wasdStep", Integer.toString(wasdStep));
 		options.setProperty("wasdPulseMs", Integer.toString(wasdPulseMs));
 		options.setProperty("chatLogger", chatLogger ? "true" : "false");
+		options.setProperty("qwertyToolbar", qwertyToolbar ? "true" : "false");
+		options.setProperty("qwertyToolbarRequiresModifierWhenWASD", qwertyToolbarRequiresModifierWhenWASD ? "true" : "false");
 		options.setProperty("tracking", tracking ? "true" : "false");
 		options.setProperty("crime", crime ? "true" : "false");
 		options.setProperty("gobHealth", gobHealth ? "true" : "false");
