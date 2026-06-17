@@ -242,6 +242,8 @@ public class Fightview extends Widget {
 			rel.off = (Integer) args[6];
 			rel.def = (Integer) args[7];
 			lsrel.addFirst(rel);
+			if ((ui != null) && (ui.sessionCtx != null))
+				ui.sessionCtx.alerts().fireAggro(rel.gobid);
 			return;
 		} else if (msg == "del") {
 			Relation rel = getrel((Integer) args[0]);

@@ -53,6 +53,11 @@ public class OCache implements Iterable<Gob> {
 		if (objs.containsKey(id)) {
 			objs.remove(id);
 			deleted.put(id, frame);
+			try {
+				if ((glob != null) && (glob.sess != null) && (glob.sess.ui != null) && (glob.sess.ui.sessionCtx != null))
+					glob.sess.ui.sessionCtx.alerts().forget(id);
+			} catch (Throwable t) {
+			}
 		}
 	}
 

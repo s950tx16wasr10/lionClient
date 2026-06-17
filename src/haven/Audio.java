@@ -252,6 +252,32 @@ public class Audio {
 		});
 	}
 
+	public static void play(final Resource clip, final double vol) {
+		queue(new Runnable() {
+			public void run() {
+				if (clip.loading)
+					queue.add(this);
+				else
+					playres(clip, vol);
+			}
+		});
+	}
+
+	private static void playres(Resource res, double vol) {
+		Collection<Resource.Audio> clips = res.layers(Resource.audio);
+		if (clips.isEmpty())
+			return;
+		int s = (int) (Math.random() * clips.size());
+		Resource.Audio clip = null;
+		for (Resource.Audio cp : clips) {
+			clip = cp;
+			if (--s < 0)
+				break;
+		}
+		if (clip != null)
+			play(clip.clip, vol, 1.0);
+	}
+
 	public static void play(final Indir<Resource> clip) {
 		queue(new Runnable() {
 			public void run() {

@@ -103,6 +103,8 @@ public class ChatHW extends HWindow {
 			if (args.length > 2)
 				makeurgent((Integer) args[2]);
 			String str = (String) args[0];
+			if (Config.chatLogger)
+				logline(str);
 			int id = 0;
 			try {
 				Matcher m = hlpatt.matcher(str);
@@ -119,8 +121,6 @@ public class ChatHW extends HWindow {
 			} else {
 				if ((col != null) && (todarken.contains(col.getRGB())))
 					col = col.darker();
-				if (Config.chatLogger)
-					logline(str);
 				str = GoogleTranslator.translate(str);
 				if (Config.timestamp)
 					str = Utils.timestamp() + str;

@@ -16,6 +16,12 @@ public final class AlertSeen {
 		return seen.add(key(gobId, t));
 	}
 
+	/** Forget all of a gob's alerts (called on despawn when sound-memo is off). */
+	public synchronized void forget(int gobId) {
+		for (AlertType t : AlertType.values())
+			seen.remove(key(gobId, t));
+	}
+
 	public synchronized void clear() {
 		seen.clear();
 	}

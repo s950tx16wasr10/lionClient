@@ -185,6 +185,10 @@ public class Config {
 	public static boolean combatCross = true;
 	public static boolean combatHalo = false;
 	public static boolean combatInfo = false;
+	// AlertManager v2: unified volume, sound-memo, aggro alert
+	public static int alertVol = 100;
+	public static boolean soundMemo = false;
+	public static boolean alertAggro = false;
 
 	// script bools
 	public static boolean runFlaskRunning = false;
@@ -801,6 +805,9 @@ public class Config {
 		combatCross = options.getProperty("combatCross", "true").equals("true");
 		combatHalo = options.getProperty("combatHalo", "false").equals("true");
 		combatInfo = options.getProperty("combatInfo", "false").equals("true");
+		alertVol = Integer.parseInt(options.getProperty("alertVol", "100"));
+		soundMemo = options.getProperty("soundMemo", "false").equals("true");
+		alertAggro = options.getProperty("alertAggro", "false").equals("true");
 		tracking = options.getProperty("tracking", "true").equals("true");
 		crime = options.getProperty("crime", "false").equals("true");
 		gobHealth = options.getProperty("gobHealth", "false").equals("true");
@@ -940,6 +947,9 @@ public class Config {
 		options.setProperty("combatCross", combatCross ? "true" : "false");
 		options.setProperty("combatHalo", combatHalo ? "true" : "false");
 		options.setProperty("combatInfo", combatInfo ? "true" : "false");
+		options.setProperty("alertVol", Integer.toString(alertVol));
+		options.setProperty("soundMemo", soundMemo ? "true" : "false");
+		options.setProperty("alertAggro", alertAggro ? "true" : "false");
 		options.setProperty("tracking", tracking ? "true" : "false");
 		options.setProperty("crime", crime ? "true" : "false");
 		options.setProperty("gobHealth", gobHealth ? "true" : "false");

@@ -3,15 +3,16 @@ package haven.alerts;
 import haven.Audio;
 import haven.Config;
 import haven.Gob;
+import haven.KinInfo;
 import haven.Resource;
 
 /**
- * Session-local beast/forage alert manager. Classifies scanned gobs and plays a sound once
- * per (gob, type) until cleared. Per-type enable flags live in {@link Config}; players and
- * combat aggro stay on the existing alarm/autoaggro systems.
+ * Session-local, unified alert manager. Plays a sound once per (gob, type) until cleared —
+ * or, when sound-memo is off, until the gob despawns. Covers nearby players (unknown/red),
+ * combat aggro, and beasts/forage. Volume is scaled by {@link Config#alertVol}.
  *
- * <p>Uses the shared alarm sound for now; a per-type sound override is a documented
- * follow-up. A missing sound is silent (never throws on the scan/render path).
+ * <p>Uses the shared alarm sound for now (a per-type sound override is a documented
+ * follow-up). A missing sound is silent and never throws on the scan/render path.
  */
 public final class AlertManager {
 	private final AlertSeen seen = new AlertSeen();
@@ -23,43 +24,76 @@ public final class AlertManager {
 		return alarm;
 	}
 
-	/** Scan one gob each frame; alerts at most once per (gob, type). Never throws. */
+	/** Scan a non-human gob (beast/forage). Never throws. */
 	public void scan(Gob gob) {
 		if (gob == null)
 			return;
 		try {
 			if (gob.isHuman())
-				return; // players handled by the existing alarm system
+				return; // players go through firePlayer, preserving the existing not-party gating
 			AlertType t = AlertClassifier.classify(gob.resname());
-			if ((t == null) || !enabled(t))
-				return;
-			if (seen.firstTime(gob.id, t))
-				play();
+			if (t != null)
+				fire(t, gob.id);
 		} catch (Throwable e) {
-			// classification/resource hiccups must never disturb the render loop
 		}
 	}
 
-	/** Preview the alert sound. */
+	/** Alert on a nearby human (unknown or red). Called from the existing alarm gating. */
+	public void firePlayer(Gob gob) {
+		if (gob == null)
+			return;
+		try {
+			KinInfo kin = gob.getattr(KinInfo.class);
+			AlertType t = (kin == null) ? AlertType.PLAYER_UNKNOWN : ((kin.group == 2) ? AlertType.PLAYER_RED : null);
+			if (t != null)
+				fire(t, gob.id);
+		} catch (Throwable e) {
+		}
+	}
+
+	/** Alert when a combat relation is formed (called from Fightview). */
+	public void fireAggro(int gobId) {
+		fire(AlertType.AGGRO, gobId);
+	}
+
+	private void fire(AlertType t, int gobId) {
+		if (!enabled(t))
+			return;
+		if (seen.firstTime(gobId, t))
+			play();
+	}
+
+	/** Forget a despawned gob's alerts, unless sound-memo keeps them. */
+	public void forget(int gobId) {
+		if (!Config.soundMemo)
+			seen.forget(gobId);
+	}
+
 	public void test() {
 		play();
 	}
 
-	/** Forget all seen ids so alerts can fire again. */
 	public void clearSeen() {
 		seen.clear();
 	}
 
 	private void play() {
+		if (Config.alertVol <= 0)
+			return;
 		try {
-			Audio.play(alarm());
+			Audio.play(alarm(), Config.alertVol / 100.0);
 		} catch (Throwable t) {
-			// missing sound -> silent
 		}
 	}
 
 	private static boolean enabled(AlertType t) {
 		switch (t) {
+		case PLAYER_UNKNOWN:
+			return Config.alarmunknown;
+		case PLAYER_RED:
+			return Config.alarmred;
+		case AGGRO:
+			return Config.alertAggro;
 		case TROLL:
 			return Config.alertTroll;
 		case BEAR:

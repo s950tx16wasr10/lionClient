@@ -1134,8 +1134,8 @@ public class MapView extends Widget implements DTarget, Console.Directory {
 					if (Config.autohearth) {
 						autohearth(gob);
 					}
-					if (Config.alarm) {
-						alarm(gob);
+					if (Config.alarm && (ui.sessionCtx != null)) {
+						ui.sessionCtx.alerts().firePlayer(gob);
 					}
 					if (Config.autoaggro) {
 						autoaggro(gob);

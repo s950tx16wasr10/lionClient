@@ -35,6 +35,16 @@ public class AlertsTest {
 	}
 
 	@Test
+	public void forgetLetsADespawnedGobReAlert() {
+		AlertSeen s = new AlertSeen();
+		s.firstTime(50, AlertType.BEAR);
+		s.firstTime(50, AlertType.TROLL);
+		s.forget(50); // gob despawned, sound-memo off
+		assertTrue(s.firstTime(50, AlertType.BEAR)); // fires again on return
+		assertTrue(s.firstTime(50, AlertType.TROLL));
+	}
+
+	@Test
 	public void clearLetsAlertsFireAgain() {
 		AlertSeen s = new AlertSeen();
 		s.firstTime(1, AlertType.PEARL);

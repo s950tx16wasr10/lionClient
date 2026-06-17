@@ -769,6 +769,30 @@ public class OptWnd extends Window {
 				}
 			}).a = Config.chatLogger;
 
+			new Label(new Coord(10, 320), tab, "Alerts");
+			(new CheckBox(new Coord(10, 345), tab, "Aggro (combat engaged)") {
+				public void changed(boolean val) { Config.alertAggro = val; Config.saveOptions(); }
+			}).a = Config.alertAggro;
+			(new CheckBox(new Coord(10, 370), tab, "Remember alerted ids (no repeat)") {
+				public void changed(boolean val) { Config.soundMemo = val; Config.saveOptions(); }
+			}).a = Config.soundMemo;
+			new Label(new Coord(10, 398), tab, "Alert volume:");
+			final Label avol = new Label(new Coord(115, 398), tab, Config.alertVol + "%");
+			new Button(new Coord(150, 396), 25, tab, "-") {
+				public void click() {
+					Config.alertVol = Math.max(0, Config.alertVol - 10);
+					avol.settext(Config.alertVol + "%");
+					Config.saveOptions();
+				}
+			};
+			new Button(new Coord(182, 396), 25, tab, "+") {
+				public void click() {
+					Config.alertVol = Math.min(100, Config.alertVol + 10);
+					avol.settext(Config.alertVol + "%");
+					Config.saveOptions();
+				}
+			};
+
 			new Label(new Coord(280, 25), tab, "Overlays");
 			(new CheckBox(new Coord(280, 50), tab, "Party offscreen arrows") {
 				public void changed(boolean val) {
