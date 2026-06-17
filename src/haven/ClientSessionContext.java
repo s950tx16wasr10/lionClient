@@ -2,6 +2,8 @@ package haven;
 
 import java.util.concurrent.atomic.AtomicLong;
 
+import haven.input.WASDMovementController;
+
 /**
  * Per-session context: the home for everything that belongs to one game session
  * rather than the whole application. It wraps the existing {@link SessionData}
@@ -16,6 +18,7 @@ public final class ClientSessionContext {
 	private final SessionData data;
 	private GeolocManager geoloc;
 	private AutoPoiObserver autoPoi;
+	private WASDMovementController wasd;
 
 	ClientSessionContext(SessionData data) {
 		this.id = nextId.getAndIncrement();
@@ -58,6 +61,20 @@ public final class ClientSessionContext {
 		if (autoPoi == null)
 			autoPoi = new AutoPoiObserver(this);
 		return autoPoi;
+	}
+
+	/** Per-session WASD/keyboard movement controller (lazily created). */
+	public synchronized WASDMovementController wasd() {
+		if (wasd == null)
+			wasd = new WASDMovementController();
+		return wasd;
+	}
+
+	/** Drop transient per-session input (held movement keys) on session switch / focus loss. */
+	public void clearTransientInput() {
+		WASDMovementController w = wasd;
+		if (w != null)
+			w.clear();
 	}
 
 	/** End this session's master-map session, if one was started. */

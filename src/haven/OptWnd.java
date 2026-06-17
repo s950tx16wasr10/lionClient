@@ -179,6 +179,15 @@ public class OptWnd extends Window {
 					Config.saveOptions();
 				}
 			}).a = Config.showpath;
+
+			(new CheckBox(new Coord(10, (y += 35)), tab, "WASD movement (walk with keys)") {
+				public void changed(boolean val) {
+					Config.wasdMovement = val;
+					if (!val && (ui != null) && (ui.sessionCtx != null))
+						ui.sessionCtx.clearTransientInput();
+					Config.saveOptions();
+				}
+			}).a = Config.wasdMovement;
 			y = -10;
 			(new CheckBox(new Coord(220, (y += 35)), tab, "Fast menu") {
 				public void changed(boolean val) {

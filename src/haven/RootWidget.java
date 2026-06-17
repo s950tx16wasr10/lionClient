@@ -133,10 +133,57 @@ public class RootWidget extends ConsoleHost {
 			} else if (key == ':') {
 				entercmd();
 			} else if (key != 0) {
-				wdgmsg("gk", (int) key);
+				if (!(Config.wasdMovement && iswasdchar(key)
+						&& !ev.isControlDown() && !ev.isAltDown() && !ev.isMetaDown()))
+					wdgmsg("gk", (int) key);
 			}
 		}
 		return (true);
+	}
+
+	public boolean keydown(KeyEvent ev) {
+		if (super.keydown(ev))
+			return (true);
+		if (Config.wasdMovement && wasdpress(ev))
+			return (true);
+		return (false);
+	}
+
+	public boolean keyup(KeyEvent ev) {
+		char d = wasddir(ev.getKeyCode());
+		if ((d != 0) && (ui.sessionCtx != null))
+			ui.sessionCtx.wasd().release(d);
+		return (super.keyup(ev));
+	}
+
+	private boolean wasdpress(KeyEvent ev) {
+		if (ev.isControlDown() || ev.isAltDown() || ev.isMetaDown() || ev.isShiftDown())
+			return (false);
+		char d = wasddir(ev.getKeyCode());
+		if ((d == 0) || (ui.sessionCtx == null))
+			return (false);
+		ui.sessionCtx.wasd().press(d);
+		return (true);
+	}
+
+	private static char wasddir(int code) {
+		switch (code) {
+		case KeyEvent.VK_W:
+			return ('w');
+		case KeyEvent.VK_A:
+			return ('a');
+		case KeyEvent.VK_S:
+			return ('s');
+		case KeyEvent.VK_D:
+			return ('d');
+		default:
+			return ((char) 0);
+		}
+	}
+
+	private static boolean iswasdchar(char key) {
+		char l = Character.toLowerCase(key);
+		return ((l == 'w') || (l == 'a') || (l == 's') || (l == 'd'));
 	}
 
 	public void draw(GOut g) {

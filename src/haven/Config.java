@@ -155,6 +155,10 @@ public class Config {
 	public static boolean crime = false;
 	public static boolean gobHealth = false;
 	public static boolean boatHitbox = false;
+	// Part 2 / Feature 1: WASD click-pulse movement
+	public static boolean wasdMovement = false;
+	public static int wasdStep = 88;
+	public static int wasdPulseMs = 90;
 
 	// script bools
 	public static boolean runFlaskRunning = false;
@@ -749,6 +753,9 @@ public class Config {
 		alarm = options.getProperty("alarm", "true").equals("true");
 		alarmred = options.getProperty("alarmred", "true").equals("true");
 		alarmunknown = options.getProperty("alarmunknown", "true").equals("true");
+		wasdMovement = options.getProperty("wasdMovement", "false").equals("true");
+		wasdStep = Integer.parseInt(options.getProperty("wasdStep", "88"));
+		wasdPulseMs = Integer.parseInt(options.getProperty("wasdPulseMs", "90"));
 		tracking = options.getProperty("tracking", "true").equals("true");
 		crime = options.getProperty("crime", "false").equals("true");
 		gobHealth = options.getProperty("gobHealth", "false").equals("true");
@@ -866,6 +873,9 @@ public class Config {
 		options.setProperty("alarm", alarm ? "true" : "false");
 		options.setProperty("alarmred", alarmred ? "true" : "false");
 		options.setProperty("alarmunknown", alarmunknown ? "true" : "false");
+		options.setProperty("wasdMovement", wasdMovement ? "true" : "false");
+		options.setProperty("wasdStep", Integer.toString(wasdStep));
+		options.setProperty("wasdPulseMs", Integer.toString(wasdPulseMs));
 		options.setProperty("tracking", tracking ? "true" : "false");
 		options.setProperty("crime", crime ? "true" : "false");
 		options.setProperty("gobHealth", gobHealth ? "true" : "false");

@@ -167,6 +167,12 @@ public class HavenPanel extends GLCanvas implements Runnable {
 				}
 			}
 		});
+		addFocusListener(new java.awt.event.FocusAdapter() {
+			public void focusLost(java.awt.event.FocusEvent e) {
+				if ((ui != null) && (ui.sessionCtx != null))
+					ui.sessionCtx.clearTransientInput();
+			}
+		});
 		addMouseListener(new MouseAdapter() {
 			public void mousePressed(MouseEvent e) {
 				checkfs();

@@ -105,6 +105,11 @@ public class MaidFrame extends MainFrame implements KeyListener {
 		if (cur == null)
 			return;
 		UI newUi = cur.getUI();
+		// WASD/transient input must not leak across a session switch
+		if ((p.ui != null) && (p.ui.sessionCtx != null))
+			p.ui.sessionCtx.clearTransientInput();
+		if ((newUi != null) && (newUi.sessionCtx != null))
+			newUi.sessionCtx.clearTransientInput();
 		UI.instance = newUi;
 		p.ui = newUi;
 

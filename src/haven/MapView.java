@@ -1649,6 +1649,19 @@ public class MapView extends Widget implements DTarget, Console.Directory {
 			cam.setpos(this, player, sz);
 	}
 
+	/** Issue one click-walk toward the player's position plus {@code offset} (WASD movement). */
+	public void wasdWalk(Coord offset) {
+		if (playergob < 0)
+			return;
+		Gob pl = glob.oc.getgob(playergob);
+		if (pl == null)
+			return;
+		Coord pc = pl.getc();
+		if (pc == null)
+			return;
+		wdgmsg("click", pc.add(offset), pc.add(offset), 1, 0);
+	}
+
 	public void draw(GOut og) {
 		// Master map (Phase 6): throttled Auto-POI scan of live gobs (enqueue-only; safe).
 		try {
@@ -1660,6 +1673,14 @@ public class MapView extends Widget implements DTarget, Console.Directory {
 		if (moveto != null) {
 			wdgmsg("click", moveto, moveto, 1, 0);
 			moveto = null;
+		}
+		if (Config.wasdMovement) {
+			try {
+				if ((ui != null) && (ui.sessionCtx != null))
+					ui.sessionCtx.wasd().tick(this);
+			} catch (Throwable t) {
+				// never disturb rendering
+			}
 		}
 		hsz = MainFrame.getInnerSize();
 		sz = hsz.mul(1 / getScale());
