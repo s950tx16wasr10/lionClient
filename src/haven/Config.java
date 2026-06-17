@@ -169,6 +169,9 @@ public class Config {
 	public static boolean overviewHostileOnly = false;
 	public static boolean overviewShowUnknown = true;
 	public static int overviewSort = 0;
+	// Part 2 / Features 7 & 11: party arrows gate + debug hover overlay
+	public static boolean partyOffscreenArrows = true;
+	public static boolean debugHoverOverlay = false;
 
 	// script bools
 	public static boolean runFlaskRunning = false;
@@ -773,6 +776,8 @@ public class Config {
 		overviewHostileOnly = options.getProperty("overviewHostileOnly", "false").equals("true");
 		overviewShowUnknown = options.getProperty("overviewShowUnknown", "true").equals("true");
 		overviewSort = Integer.parseInt(options.getProperty("overviewSort", "0"));
+		partyOffscreenArrows = options.getProperty("partyOffscreenArrows", "true").equals("true");
+		debugHoverOverlay = options.getProperty("debugHoverOverlay", "false").equals("true");
 		tracking = options.getProperty("tracking", "true").equals("true");
 		crime = options.getProperty("crime", "false").equals("true");
 		gobHealth = options.getProperty("gobHealth", "false").equals("true");
@@ -900,6 +905,8 @@ public class Config {
 		options.setProperty("overviewHostileOnly", overviewHostileOnly ? "true" : "false");
 		options.setProperty("overviewShowUnknown", overviewShowUnknown ? "true" : "false");
 		options.setProperty("overviewSort", Integer.toString(overviewSort));
+		options.setProperty("partyOffscreenArrows", partyOffscreenArrows ? "true" : "false");
+		options.setProperty("debugHoverOverlay", debugHoverOverlay ? "true" : "false");
 		options.setProperty("tracking", tracking ? "true" : "false");
 		options.setProperty("crime", crime ? "true" : "false");
 		options.setProperty("gobHealth", gobHealth ? "true" : "false");

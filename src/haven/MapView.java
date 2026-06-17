@@ -1662,6 +1662,28 @@ public class MapView extends Widget implements DTarget, Console.Directory {
 		wdgmsg("click", pc.add(offset), pc.add(offset), 1, 0);
 	}
 
+	/** Developer overlay: hovered-gob id/resource/coord, mouse map coord, player id. Null-safe. */
+	private void drawDebugHover(GOut g) {
+		int dx = 10, dy = 120, lh = 15;
+		g.chcolor(Color.WHITE);
+		g.atext("mouse map: " + ((mc != null) ? mc.toString() : "?"), new Coord(dx, dy), 0, 0);
+		g.atext("player gob: " + playergob, new Coord(dx, dy += lh), 0, 0);
+		Gob h = gobAtMouse;
+		if (h != null) {
+			g.atext("hover id: " + h.id, new Coord(dx, dy += lh), 0, 0);
+			String rn = null;
+			try {
+				rn = h.resname();
+			} catch (Throwable t) {
+			}
+			g.atext("hover res: " + ((rn != null) ? rn : "?"), new Coord(dx, dy += lh), 0, 0);
+			Coord hc = h.getc();
+			g.atext("hover coord: " + ((hc != null) ? hc.toString() : "?"), new Coord(dx, dy += lh), 0, 0);
+		} else {
+			g.atext("hover: (none)", new Coord(dx, dy += lh), 0, 0);
+		}
+	}
+
 	public void draw(GOut og) {
 		// Master map (Phase 6): throttled Auto-POI scan of live gobs (enqueue-only; safe).
 		try {
@@ -1716,10 +1738,13 @@ public class MapView extends Widget implements DTarget, Console.Directory {
 		}
 		// ###############
 
-		drawarrows(g);
+		if (Config.partyOffscreenArrows)
+			drawarrows(g);
 		g.chcolor(Color.WHITE);
 		if (Config.dbtext)
 			g.atext(mc.toString(), new Coord(10, 560), 0, 1);
+		if (Config.debugHoverOverlay)
+			drawDebugHover(g);
 		// } catch(Loading l) {
 		// String text = "Loading...";
 		// g.chcolor(Color.BLACK);

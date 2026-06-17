@@ -761,6 +761,22 @@ public class OptWnd extends Window {
 					Config.saveOptions();
 				}
 			}).a = Config.chatLogger;
+
+			new Label(new Coord(280, 25), tab, "Overlays");
+			(new CheckBox(new Coord(280, 50), tab, "Party offscreen arrows") {
+				public void changed(boolean val) {
+					Config.partyOffscreenArrows = val;
+					Config.saveOptions();
+				}
+			}).a = Config.partyOffscreenArrows;
+
+			new Label(new Coord(280, 90), tab, "Developer");
+			(new CheckBox(new Coord(280, 115), tab, "Debug hover overlay") {
+				public void changed(boolean val) {
+					Config.debugHoverOverlay = val;
+					Config.saveOptions();
+				}
+			}).a = Config.debugHoverOverlay;
 		}
 
 		frame = new Frame(new Coord(-10, 20), new Coord(550, 430), this);
